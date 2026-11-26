@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-ssr
+*.local
+.vercel
+cloudflared.exe
+*.log
+.DS_Store
+
+.vercel
