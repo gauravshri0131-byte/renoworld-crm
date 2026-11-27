@@ -44,9 +44,11 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
   // Form State
   const [assignedTo, setAssignedTo] = useState('');
   const [technicianName, setTechnicianName] = useState('');
+  const [partnerContactNo, setPartnerContactNo] = useState('');
   const [siteVisitDate, setSiteVisitDate] = useState('');
   const [plannedDate, setPlannedDate] = useState('');
   const [completionDate, setCompletionDate] = useState('');
+  const [wcrDate, setWcrDate] = useState('');
   const [workStatus, setWorkStatus] = useState<WorkStatus>('In Progress');
   const [wcrStatus, setWcrStatus] = useState<WcrStatus>('Yes');
   const [actualExpense, setActualExpense] = useState<number>(0);
@@ -63,10 +65,12 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
   const handleOpenEdit = (job: JobRecord) => {
     setSelectedJob(job);
     setAssignedTo(job.assignedTo || '');
-    setTechnicianName(job.technicianName || '');
+    setTechnicianName(job.partnerName || job.technicianName || '');
+    setPartnerContactNo(job.partnerContactNo || '');
     setSiteVisitDate(job.siteVisitDate || new Date().toISOString().split('T')[0]);
     setPlannedDate(job.plannedDate || new Date().toISOString().split('T')[0]);
     setCompletionDate(job.completionDate || '');
+    setWcrDate(job.wcrDate || '');
     setWorkStatus(job.workStatus || 'In Progress');
     setWcrStatus(job.wcrStatus || 'No');
     setActualExpense(job.actualExpense || 0);
@@ -95,9 +99,12 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
       masterId: selectedJob.masterId,
       assignedTo,
       technicianName,
+      partnerName: technicianName,
+      partnerContactNo,
       siteVisitDate,
       plannedDate,
       completionDate,
+      wcrDate,
       workStatus,
       wcrStatus,
       actualExpense: Number(actualExpense) || 0,
@@ -489,10 +496,10 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
                 <div className="flex items-center justify-between text-xs text-slate-300">
                   <span className="flex items-center gap-1.5 font-medium">
                     <TrendingUp className="w-4 h-4 text-emerald-400" />
-                    <span>Real-Time Job Profitability &amp; Margin</span>
+                    <span>Real-Time Job Profitability &amp; Reno %</span>
                   </span>
                   <span className="font-mono text-emerald-400 font-bold">
-                    {marginPercent}% Gross Margin
+                    {marginPercent}% Reno Margin
                   </span>
                 </div>
 
@@ -545,15 +552,40 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Vendor / Site Technician
+                      Partner / Site Technician Name
                     </label>
                     <input
                       type="text"
                       value={technicianName}
                       onChange={(e) => setTechnicianName(e.target.value)}
-                      placeholder="e.g. Rajesh Kumar"
+                      placeholder="e.g. Akshar / Roshan Lal Plumber"
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                       required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Partner Contact No
+                    </label>
+                    <input
+                      type="text"
+                      value={partnerContactNo}
+                      onChange={(e) => setPartnerContactNo(e.target.value)}
+                      placeholder="e.g. +91 98150 44120"
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      WCR Date
+                    </label>
+                    <input
+                      type="date"
+                      value={wcrDate}
+                      onChange={(e) => setWcrDate(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                     />
                   </div>
 

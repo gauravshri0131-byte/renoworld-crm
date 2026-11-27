@@ -38,27 +38,30 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
 
   // Completed or WIP jobs eligible for invoicing
   const eligibleJobs = jobs.filter((j) =>
-    ['Completed', 'Work In Progress', 'Invoice Raised', 'PO Received', 'Approved'].includes(j.currentStatus)
+    ['Completed', 'Work In Progress', 'Invoice Raised', 'PO Received', 'Approved', 'Part Payment', 'Quotation Sent'].includes(j.currentStatus)
   );
 
   // Active billed jobs (having an invoice number)
   const billedJobs = jobs.filter((j) => Boolean(j.invoiceNo && j.invoiceNo.trim().length > 0));
 
-  // Compute total invoice sum for selected IDs
+  // Compute total invoice sum for selected IDs (Basic Amount + 18% GST)
   const jobAmountsMap: Record<string, number> = {};
   let totalCalculatedInvoice = 0;
   const breakdownParts: string[] = [];
 
   selectedJobIds.forEach((id) => {
     const matched = jobs.find((j) => j.masterId === id);
-    // Use job invoice amount if already set, or approved amount, or default estimate
-    const amt = matched?.invoiceAmount || matched?.approvedAmount || matched?.quotationAmount || 0;
+    const basicBase = matched?.basicAmount || matched?.approvedAmount || matched?.quotationAmount || 0;
+    const amt =
+      matched?.invoiceAmount && matched.invoiceAmount > 0
+        ? matched.invoiceAmount
+        : Math.round(basicBase * 1.18 * 100) / 100;
     jobAmountsMap[id] = amt;
     totalCalculatedInvoice += amt;
     breakdownParts.push(formatINR(amt));
   });
 
-  const balanceDue = Math.max(0, totalCalculatedInvoice - (receivedAmount || 0));
+  const balanceDue = Math.max(0, Math.round((totalCalculatedInvoice - (receivedAmount || 0)) * 100) / 100);
 
   const handleToggleJobSelect = (id: string) => {
     if (selectedJobIds.includes(id)) {
@@ -73,9 +76,10 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
   };
 
   const handleOpenBuilder = (presetJob?: JobRecord) => {
+    const nextInvSeq = (billedJobs.length + 57).toString().padStart(3, '0');
     if (presetJob) {
       setSelectedJobIds([presetJob.masterId]);
-      const autoNum = presetJob.invoiceNo || `INV-2026-${Math.floor(100 + Math.random() * 900)}`;
+      const autoNum = presetJob.invoiceNo || `RWE/26-27/${nextInvSeq}`;
       setInvoiceNumber(autoNum);
       const amt = presetJob.receivedAmount || 0;
       setReceivedAmount(amt);
@@ -84,7 +88,7 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
       setRemarks(presetJob.remarks || '');
     } else {
       setSelectedJobIds(eligibleJobs.length > 0 ? [eligibleJobs[0].masterId] : []);
-      setInvoiceNumber(`INV-2026-${Math.floor(100 + Math.random() * 900)}`);
+      setInvoiceNumber(`RWE/26-27/${nextInvSeq}`);
       setReceivedAmount(0);
       setInvoiceDate(new Date().toISOString().split('T')[0]);
       setUtrReference('');

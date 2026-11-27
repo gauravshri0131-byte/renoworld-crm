@@ -6,9 +6,11 @@ import {
   ArrowUpDown,
   X,
   FileSpreadsheet,
+  FileDown,
   Lock,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
+import { useToast } from '../../context/ToastContext';
 import {
   JobRecord,
   MasterRegisterColumnGroup,
@@ -20,6 +22,11 @@ import { StatusBadge } from '../common/StatusBadge';
 import { PriorityBadge } from '../common/PriorityBadge';
 import { ServicePill } from '../common/ServicePill';
 import { formatINR } from '../../utils/formatters';
+import { calculateJobDerivedFields } from '../../data/mockData';
+import {
+  export49ColTrackerCSV,
+  export49ColTrackerExcel,
+} from '../../utils/excelEngine';
 import { NewJobModal } from './NewJobModal';
 
 interface MasterRegisterProps {
@@ -32,9 +39,10 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
   canCreateJob = true,
 }) => {
   const { jobs } = useData();
+  const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [columnGroup, setColumnGroup] = useState<MasterRegisterColumnGroup>('all');
+  const [columnGroup, setColumnGroup] = useState<MasterRegisterColumnGroup>('tracker_49');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [priorityFilter, setPriorityFilter] = useState<string>('ALL');
   const [serviceFilter, setServiceFilter] = useState<string>('ALL');
@@ -43,7 +51,8 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
   const [sortAsc, setSortAsc] = useState(false);
 
   const columnTabs: { id: MasterRegisterColumnGroup; label: string; count: string }[] = [
-    { id: 'all', label: 'All 36 Columns', count: 'Cols 1-36' },
+    { id: 'tracker_49', label: 'Renoworld 49-Col Tracker', count: '49 Exact Cols' },
+    { id: 'all', label: 'All 36 Master Columns', count: 'Cols 1-36' },
     { id: 'client_site', label: 'Client & Site', count: 'Cols 1-12' },
     { id: 'quotation_po', label: 'Quotation & PO', count: 'Cols 13-22' },
     { id: 'work_wcr', label: 'Work & WCR', count: 'Cols 23-26' },
@@ -55,6 +64,8 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
     const matchesSearch =
       searchQuery.trim() === '' ||
       job.masterId.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (job.quotationNo && job.quotationNo.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      (job.clientName && job.clientName.toLowerCase().includes(searchQuery.toLowerCase())) ||
       job.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       job.branchName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       job.requirement.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -102,21 +113,43 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
       {/* Top Banner & Primary Controls */}
       <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 shadow-subtle flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <TableProperties className="w-5 h-5 text-indigo-600" />
             <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-              Master Register
+              Master Register &amp; 49-Col Operational Tracker
             </h2>
             <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold border border-slate-200">
               {jobs.length} Active Records
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Sheet 2: Central 36-Column Operational Engine with Sticky Master ID and Reactive Formula Evaluation.
+            Switch seamlessly between the exact 49-Column Renoworld Tracker (with GST, Net Profit &amp; Reno %) and the 36-Column Master Engine.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => {
+              export49ColTrackerCSV(sortedJobs);
+              showToast('49-Col Tracker CSV Exported', `Exported ${sortedJobs.length} rows in exact Renoworld CSV format.`, 'success');
+            }}
+            className="flex items-center gap-1.5 px-3 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-lg text-xs font-semibold transition cursor-pointer"
+          >
+            <FileDown className="w-3.5 h-3.5 text-sky-600" />
+            <span>Export 49-Col CSV</span>
+          </button>
+
+          <button
+            onClick={() => {
+              export49ColTrackerExcel(sortedJobs);
+              showToast('49-Col Tracker .xlsx Exported', `Exported ${sortedJobs.length} rows to Excel.`, 'success');
+            }}
+            className="flex items-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-semibold transition cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Export 49-Col .xlsx</span>
+          </button>
+
           {canCreateJob ? (
             <button
               onClick={() => setIsNewJobModalOpen(true)}
@@ -161,22 +194,17 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
             );
           })}
         </div>
-
-        <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-400 font-mono pl-3 border-l border-slate-200">
-          <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-          <span>Sheet 2 Structure</span>
-        </div>
       </div>
 
       {/* Search & Multi-Select Filter Toolbar */}
       <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-subtle flex flex-wrap items-center justify-between gap-3">
-        <div className="relative flex-1 min-w-[260px] max-w-md">
+        <div className="relative flex-1 min-w-[240px] max-w-md">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search Master ID, Customer, Branch, SPOC, PO, Invoice..."
+            placeholder="Search Quote No, Master ID, Client, Bank, SPOC, PO, Invoice..."
             className="w-full pl-9 pr-4 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition font-mono"
           />
         </div>
@@ -218,13 +246,13 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
 
           {/* Service Type Filter */}
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-medium text-slate-500">Service:</span>
+            <span className="text-[11px] font-medium text-slate-500">Call Type:</span>
             <select
               value={serviceFilter}
               onChange={(e) => setServiceFilter(e.target.value)}
               className="px-2.5 py-1.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-xs text-slate-700 focus:outline-none focus:border-slate-900 max-w-[140px]"
             >
-              <option value="ALL">All Services</option>
+              <option value="ALL">All Call Types</option>
               {SERVICE_TYPES.map((st) => (
                 <option key={st} value={st}>
                   {st}
@@ -245,228 +273,415 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
         </div>
       </div>
 
-      {/* 36-COLUMN FILTERABLE DATA TABLE WITH STICKY MASTER ID */}
+      {/* DATA TABLE: Renders either 49-Col Exact Tracker OR 36-Col Master Register */}
       <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-subtle overflow-hidden">
         <div className="overflow-x-auto max-h-[70vh] relative">
-          <table className="w-full text-left text-xs text-slate-600 border-collapse whitespace-nowrap">
-            <thead className="sticky top-0 z-20 bg-slate-50/95 backdrop-blur-xs border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
-              <tr>
-                {/* COL 1: STICKY MASTER ID (Col A) */}
-                <th
-                  onClick={() => toggleSort('masterId')}
-                  className="sticky left-0 z-30 bg-slate-100 py-3.5 px-4 cursor-pointer hover:bg-slate-200 transition border-r border-slate-200 shadow-xs"
-                >
-                  <div className="flex items-center gap-1.5 font-bold text-slate-900">
-                    <span>1. Master ID</span>
-                    <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                  </div>
-                </th>
+          {columnGroup === 'tracker_49' ? (
+            <table className="w-full text-left text-xs text-slate-600 border-collapse whitespace-nowrap">
+              <thead className="sticky top-0 z-20 bg-slate-100/95 backdrop-blur-xs border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider text-[10px]">
+                <tr>
+                  <th className="sticky left-0 z-30 bg-slate-100 py-3 px-3 border-r border-slate-200">S.No</th>
+                  <th className="sticky left-[44px] z-30 bg-slate-100 py-3 px-3 border-r border-slate-200 shadow-xs">Quote No</th>
+                  <th className="py-3 px-3">Client Name</th>
+                  <th className="py-3 px-3">Bank/Company Name</th>
+                  <th className="py-3 px-3">Branch Code</th>
+                  <th className="py-3 px-3">Branch Name</th>
+                  <th className="py-3 px-3 min-w-[220px]">Branch Address</th>
+                  <th className="py-3 px-3">Bank/Company SPOC Name</th>
+                  <th className="py-3 px-3">SPOC Number</th>
+                  <th className="py-3 px-3">Site Contact Person</th>
+                  <th className="py-3 px-3">Contact Number</th>
+                  <th className="py-3 px-3">Region</th>
+                  <th className="py-3 px-3">State</th>
+                  <th className="py-3 px-3">Call type</th>
+                  <th className="py-3 px-3 min-w-[200px]">Description</th>
+                  <th className="py-3 px-3">Call Received Date</th>
+                  <th className="py-3 px-3">Quote Send Date</th>
+                  <th className="py-3 px-3">Quote Status</th>
+                  <th className="py-3 px-3 text-right">Ageing (Days)</th>
+                  <th className="py-3 px-3 text-right">Quote amount</th>
+                  <th className="py-3 px-3 text-right">Approval Amount</th>
+                  <th className="py-3 px-3">Quote Verbal Approval Status</th>
+                  <th className="py-3 px-3">Mail approval Status</th>
+                  <th className="py-3 px-3">Work Status</th>
+                  <th className="py-3 px-3">Work Complete Date</th>
+                  <th className="py-3 px-3">WCR</th>
+                  <th className="py-3 px-3">WCR Date</th>
+                  <th className="py-3 px-3">Month</th>
+                  <th className="py-3 px-3">PO Status</th>
+                  <th className="py-3 px-3">PO Number</th>
+                  <th className="py-3 px-3">PO received Date</th>
+                  <th className="py-3 px-3 text-right bg-indigo-50/70">Basic Amount</th>
+                  <th className="py-3 px-3 text-right bg-indigo-50/70">18% GST</th>
+                  <th className="py-3 px-3 text-right bg-indigo-50/70">Invoice Amount</th>
+                  <th className="py-3 px-3 text-right">EXP Amount</th>
+                  <th className="py-3 px-3 text-right bg-emerald-50/70 text-emerald-900">Net Profit</th>
+                  <th className="py-3 px-3 text-right bg-emerald-50/70 text-emerald-900">Reno %</th>
+                  <th className="py-3 px-3">Bill Status</th>
+                  <th className="py-3 px-3">Invoice Date</th>
+                  <th className="py-3 px-3">Invoice No</th>
+                  <th className="py-3 px-3 text-right">Advance</th>
+                  <th className="py-3 px-3 text-right">Received Amount</th>
+                  <th className="py-3 px-3">Payment status</th>
+                  <th className="py-3 px-3">Payment recvd Date</th>
+                  <th className="py-3 px-3">Renoworld Remarks</th>
+                  <th className="py-3 px-3">Partner Name</th>
+                  <th className="py-3 px-3">Partner contact No</th>
+                  <th className="py-3 px-3">Account manager</th>
+                  <th className="py-3 px-3">Remark</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {sortedJobs.length > 0 ? (
+                  sortedJobs.map((job, idx) => {
+                    const derived = calculateJobDerivedFields(job);
+                    const basic = derived.basicAmount;
+                    const gst = derived.gstAmount;
+                    const invAmt =
+                      job.invoiceAmount && job.invoiceAmount > 0
+                        ? job.invoiceAmount
+                        : basic > 0
+                        ? Math.round((basic + gst) * 100) / 100
+                        : 0;
+                    const exp = Number(job.actualExpense) || 0;
+                    const profit = derived.netProfit;
+                    const renoPct = derived.renoPercent;
+                    const region = job.region || (job.cityState ? job.cityState.split(',')[0].trim() : '');
+                    const state =
+                      job.state ||
+                      (job.cityState && job.cityState.includes(',')
+                        ? job.cityState.split(',')[1].trim()
+                        : '');
 
-                {/* COLS 2-12: CLIENT & SITE */}
-                {(columnGroup === 'all' || columnGroup === 'client_site') && (
-                  <>
-                    <th className="py-3.5 px-3">2. Date</th>
-                    <th className="py-3.5 px-3">3. Customer</th>
-                    <th className="py-3.5 px-3">4. Branch</th>
-                    <th className="py-3.5 px-3">5. Branch Code</th>
-                    <th className="py-3.5 px-3">6. City/State</th>
-                    <th className="py-3.5 px-3">7. Service Type</th>
-                    <th className="py-3.5 px-3 min-w-[200px]">8. Requirement</th>
-                    <th className="py-3.5 px-3">9. Priority</th>
-                    <th className="py-3.5 px-3">10. Assigned To</th>
-                    <th className="py-3.5 px-3">11. Client SPOC</th>
-                    <th className="py-3.5 px-3">12. Contact</th>
-                  </>
-                )}
-
-                {/* COLS 13-22: QUOTATION & PO */}
-                {(columnGroup === 'all' || columnGroup === 'quotation_po') && (
-                  <>
-                    <th className="py-3.5 px-3">13. Current Status</th>
-                    <th className="py-3.5 px-3">14. Quotation No.</th>
-                    <th className="py-3.5 px-3">15. Quotation Date</th>
-                    <th className="py-3.5 px-3">16. Quoted Amount</th>
-                    <th className="py-3.5 px-3">17. Approval Status</th>
-                    <th className="py-3.5 px-3">18. Approved Amount</th>
-                    <th className="py-3.5 px-3">19. Approval Date</th>
-                    <th className="py-3.5 px-3">20. PO No.</th>
-                    <th className="py-3.5 px-3">21. PO Date</th>
-                    <th className="py-3.5 px-3">22. PO Amount</th>
-                  </>
-                )}
-
-                {/* COLS 23-26: WORK & WCR */}
-                {(columnGroup === 'all' || columnGroup === 'work_wcr') && (
-                  <>
-                    <th className="py-3.5 px-3">23. Work Status</th>
-                    <th className="py-3.5 px-3">24. Planned Date</th>
-                    <th className="py-3.5 px-3">25. Completion Date</th>
-                    <th className="py-3.5 px-3">26. WCR Status</th>
-                  </>
-                )}
-
-                {/* COLS 27-36: INVOICE & PAYMENT & FORMULAS */}
-                {(columnGroup === 'all' || columnGroup === 'invoice_payment') && (
-                  <>
-                    <th className="py-3.5 px-3">27. Invoice No.</th>
-                    <th className="py-3.5 px-3">28. Invoice Date</th>
-                    <th className="py-3.5 px-3">29. Invoice Amount</th>
-                    <th className="py-3.5 px-3">30. Received Amount</th>
-                    <th className="py-3.5 px-3">31. Payment Date</th>
-                    <th className="py-3.5 px-3">32. Payment Status</th>
-                    <th className="py-3.5 px-3 bg-amber-50 text-amber-900 border-l border-amber-200">
-                      33. Balance Amount (Formula)
-                    </th>
-                    <th className="py-3.5 px-3">34. Closure Date</th>
-                    <th className="py-3.5 px-3 bg-slate-100 text-slate-900">
-                      35. Final Status (Formula)
-                    </th>
-                    <th className="py-3.5 px-3">36. Remarks</th>
-                  </>
-                )}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {sortedJobs.length > 0 ? (
-                sortedJobs.map((job) => (
-                  <tr
-                    key={job.masterId}
-                    onClick={() => onSelectJob(job)}
-                    className="hover:bg-slate-50/90 transition-colors cursor-pointer group"
-                  >
-                    {/* COL 1: STICKY MASTER ID */}
-                    <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 py-3.5 px-4 font-mono font-bold text-slate-900 group-hover:text-blue-600 transition border-r border-slate-200 shadow-xs">
-                      {job.masterId}
-                    </td>
-
-                    {/* COLS 2-12: CLIENT & SITE */}
-                    {(columnGroup === 'all' || columnGroup === 'client_site') && (
-                      <>
-                        <td className="py-3.5 px-3 font-mono text-slate-700">{job.date}</td>
-                        <td className="py-3.5 px-3 font-semibold text-slate-900">{job.customerName}</td>
-                        <td className="py-3.5 px-3 font-medium text-slate-800">{job.branchName}</td>
-                        <td className="py-3.5 px-3 font-mono text-slate-600">{job.branchCode}</td>
-                        <td className="py-3.5 px-3 text-slate-600">{job.cityState}</td>
-                        <td className="py-3.5 px-3">
+                    return (
+                      <tr
+                        key={job.masterId}
+                        onClick={() => onSelectJob(job)}
+                        className="hover:bg-slate-50/90 transition-colors cursor-pointer group"
+                      >
+                        <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 py-3 px-3 font-mono text-slate-500 border-r border-slate-200">
+                          {idx + 1}
+                        </td>
+                        <td className="sticky left-[44px] z-10 bg-white group-hover:bg-slate-50 py-3 px-3 font-mono font-bold text-slate-900 group-hover:text-blue-600 border-r border-slate-200 shadow-xs">
+                          {job.quotationNo || job.masterId}
+                        </td>
+                        <td className="py-3 px-3 font-medium text-slate-800">{job.clientName || 'Direct'}</td>
+                        <td className="py-3 px-3 font-semibold text-slate-900">{job.bankCompanyName || job.customerName}</td>
+                        <td className="py-3 px-3 font-mono text-slate-600">{job.branchCode || 'NA'}</td>
+                        <td className="py-3 px-3 text-slate-700">{job.branchName || 'NA'}</td>
+                        <td className="py-3 px-3 max-w-[260px] truncate text-slate-600" title={job.branchAddress}>
+                          {job.branchAddress || job.branchName}
+                        </td>
+                        <td className="py-3 px-3 text-slate-800">{job.clientSpoc || '—'}</td>
+                        <td className="py-3 px-3 font-mono text-slate-600">{job.contactPhone || '—'}</td>
+                        <td className="py-3 px-3 text-slate-700">{job.siteContactPerson || '**'}</td>
+                        <td className="py-3 px-3 font-mono text-slate-600">{job.siteContactNumber || '**'}</td>
+                        <td className="py-3 px-3 text-slate-700">{region}</td>
+                        <td className="py-3 px-3 text-slate-700">{state}</td>
+                        <td className="py-3 px-3">
                           <ServicePill service={job.serviceType} size="sm" />
                         </td>
-                        <td className="py-3.5 px-3 max-w-[280px] truncate text-slate-700" title={job.requirement}>
-                          {job.requirement}
+                        <td className="py-3 px-3 max-w-[240px] truncate text-slate-700" title={job.requirement}>
+                          {job.workDescriptionSummary || job.requirement}
                         </td>
-                        <td className="py-3.5 px-3">
-                          <PriorityBadge priority={job.priority} size="sm" />
+                        <td className="py-3 px-3 font-mono text-slate-600">{job.callReceivedDate || job.date}</td>
+                        <td className="py-3 px-3 font-mono text-slate-600">{job.quotationDate || '—'}</td>
+                        <td className="py-3 px-3 font-medium">
+                          {job.quotationStatus === 'Sent' || job.quotationStatus === 'Accepted'
+                            ? 'Send'
+                            : job.quotationStatus || 'Draft'}
                         </td>
-                        <td className="py-3.5 px-3 font-medium text-slate-800">{job.assignedTo}</td>
-                        <td className="py-3.5 px-3 text-slate-700">{job.clientSpoc}</td>
-                        <td className="py-3.5 px-3 font-mono text-[11px] text-slate-600">{job.contactPhone}</td>
-                      </>
-                    )}
-
-                    {/* COLS 13-22: QUOTATION & PO */}
-                    {(columnGroup === 'all' || columnGroup === 'quotation_po') && (
-                      <>
-                        <td className="py-3.5 px-3">
-                          <StatusBadge status={job.currentStatus} variant="chevron" />
+                        <td className="py-3 px-3 font-mono text-right text-slate-700">{derived.ageing}</td>
+                        <td className="py-3 px-3 font-mono text-right font-semibold text-slate-800 tabular-nums">
+                          {formatINR(job.quotationAmount || 0)}
                         </td>
-                        <td className="py-3.5 px-3 font-mono text-slate-800">{job.quotationNo || '—'}</td>
-                        <td className="py-3.5 px-3 font-mono text-slate-600">{job.quotationDate || '—'}</td>
-                        <td className="py-3.5 px-3 font-mono font-semibold text-slate-900 tabular-nums">
-                          {job.quotationAmount ? formatINR(job.quotationAmount) : '—'}
+                        <td className="py-3 px-3 font-mono text-right font-semibold text-slate-900 tabular-nums">
+                          {formatINR(job.approvedAmount || 0)}
                         </td>
-                        <td className="py-3.5 px-3">
-                          <span className="px-2 py-0.5 rounded text-[11px] bg-slate-100 border border-slate-200 text-slate-700">
-                            {job.approvalStatus || 'Pending'}
+                        <td className="py-3 px-3">
+                          <span className={`px-2 py-0.5 rounded text-[11px] font-semibold ${job.verbalApprovalStatus === 'Done' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
+                            {job.verbalApprovalStatus || 'Pending'}
                           </span>
                         </td>
-                        <td className="py-3.5 px-3 font-mono text-slate-800 tabular-nums">
-                          {job.approvedAmount ? formatINR(job.approvedAmount) : '—'}
-                        </td>
-                        <td className="py-3.5 px-3 font-mono text-slate-600">{job.approvalDate || '—'}</td>
-                        <td className="py-3.5 px-3 font-mono text-slate-800">{job.poNo || '—'}</td>
-                        <td className="py-3.5 px-3 font-mono text-slate-600">{job.poDate || '—'}</td>
-                        <td className="py-3.5 px-3 font-mono text-slate-800 tabular-nums">
-                          {job.poAmount ? formatINR(job.poAmount) : '—'}
-                        </td>
-                      </>
-                    )}
-
-                    {/* COLS 23-26: WORK & WCR */}
-                    {(columnGroup === 'all' || columnGroup === 'work_wcr') && (
-                      <>
-                        <td className="py-3.5 px-3">
-                          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700">
-                            {job.workStatus || 'Not Started'}
+                        <td className="py-3 px-3">
+                          <span className={`px-2 py-0.5 rounded text-[11px] font-semibold ${job.mailApprovalStatus === 'Done' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
+                            {job.mailApprovalStatus || 'Pending'}
                           </span>
                         </td>
-                        <td className="py-3.5 px-3 font-mono text-slate-600">{job.plannedDate || '—'}</td>
-                        <td className="py-3.5 px-3 font-mono text-slate-600">{job.completionDate || '—'}</td>
-                        <td className="py-3.5 px-3">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-                              job.wcrStatus === 'Yes'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            {job.wcrStatus || 'No'}
-                          </span>
+                        <td className="py-3 px-3 font-medium">
+                          {job.workStatus === 'Completed' ? 'Done' : job.workStatus || 'Pending'}
                         </td>
-                      </>
-                    )}
-
-                    {/* COLS 27-36: INVOICE & PAYMENT & FORMULAS */}
-                    {(columnGroup === 'all' || columnGroup === 'invoice_payment') && (
-                      <>
-                        <td className="py-3.5 px-3 font-mono text-slate-800">{job.invoiceNo || '—'}</td>
-                        <td className="py-3.5 px-3 font-mono text-slate-600">{job.invoiceDate || '—'}</td>
-                        <td className="py-3.5 px-3 font-mono font-bold text-slate-900 tabular-nums">
-                          {formatINR(job.invoiceAmount || 0)}
+                        <td className="py-3 px-3 font-mono text-slate-600">{job.completionDate || '—'}</td>
+                        <td className="py-3 px-3 font-semibold">
+                          {job.wcrStatus === 'Yes' ? 'Done' : 'Pending'}
                         </td>
-                        <td className="py-3.5 px-3 font-mono font-bold text-emerald-600 tabular-nums">
+                        <td className="py-3 px-3 font-mono text-slate-600">{job.wcrDate || '—'}</td>
+                        <td className="py-3 px-3 font-mono text-slate-600">{job.billingMonth || '—'}</td>
+                        <td className="py-3 px-3 font-medium">{job.poStatus === 'Received' || job.poNo ? 'PO Received' : 'Pending'}</td>
+                        <td className="py-3 px-3 font-mono text-slate-800">{job.poNo || '—'}</td>
+                        <td className="py-3 px-3 font-mono text-slate-600">{job.poDate || '—'}</td>
+                        <td className="py-3 px-3 font-mono text-right font-semibold bg-indigo-50/30 text-slate-900 tabular-nums">
+                          {formatINR(basic)}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-right bg-indigo-50/30 text-slate-700 tabular-nums">
+                          {formatINR(gst)}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-right font-bold bg-indigo-50/30 text-slate-900 tabular-nums">
+                          {formatINR(invAmt)}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-right text-slate-700 tabular-nums">
+                          {formatINR(exp)}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-right font-bold bg-emerald-50/30 text-emerald-700 tabular-nums">
+                          {formatINR(profit)}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-right font-bold bg-emerald-50/30 text-emerald-700 tabular-nums">
+                          {renoPct.toFixed(2)}%
+                        </td>
+                        <td className="py-3 px-3 font-medium">{job.billStatus || (job.invoiceNo ? 'Done' : 'Pending')}</td>
+                        <td className="py-3 px-3 font-mono text-slate-600">{job.invoiceDate || '—'}</td>
+                        <td className="py-3 px-3 font-mono font-semibold text-slate-900">{job.invoiceNo || '—'}</td>
+                        <td className="py-3 px-3 font-mono text-right tabular-nums">
+                          {job.advanceAmount ? formatINR(job.advanceAmount) : '—'}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-right font-bold text-emerald-600 tabular-nums">
                           {formatINR(job.receivedAmount || 0)}
                         </td>
-                        <td className="py-3.5 px-3 font-mono text-slate-600">{job.paymentDate || '—'}</td>
-                        <td className="py-3.5 px-3">
-                          <span className="px-2 py-0.5 rounded text-[11px] bg-slate-100 text-slate-700">
-                            {job.paymentStatus || 'Not Due'}
-                          </span>
+                        <td className="py-3 px-3 font-semibold">
+                          {job.paymentStatus === 'Received' ? 'Done' : job.paymentStatus || 'Pending'}
                         </td>
-                        {/* COL 33: BALANCE AMOUNT (COMPUTED FORMULA) */}
-                        <td className="py-3.5 px-3 bg-amber-50/50 border-l border-amber-200 font-mono font-extrabold text-amber-950 tabular-nums">
-                          {formatINR(job.balanceAmount || 0)}
+                        <td className="py-3 px-3 font-mono text-slate-600">{job.paymentDate || '—'}</td>
+                        <td className="py-3 px-3 max-w-[200px] truncate text-slate-500" title={job.renoworldRemarks}>
+                          {job.renoworldRemarks || '—'}
                         </td>
-                        <td className="py-3.5 px-3 font-mono text-slate-600">{job.closureDate || '—'}</td>
-                        {/* COL 35: FINAL STATUS (COMPUTED FORMULA) */}
-                        <td className="py-3.5 px-3 bg-slate-50 font-bold">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[11px] ${
-                              job.finalStatus === 'Closed'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-blue-100 text-blue-800'
-                            }`}
-                          >
-                            {job.finalStatus || 'Open'}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-3 max-w-[200px] truncate text-slate-500" title={job.remarks}>
+                        <td className="py-3 px-3 text-slate-800">{job.partnerName || job.technicianName || '—'}</td>
+                        <td className="py-3 px-3 font-mono text-slate-600">{job.partnerContactNo || '—'}</td>
+                        <td className="py-3 px-3 text-slate-800">{job.accountManager || job.assignedTo || '—'}</td>
+                        <td className="py-3 px-3 max-w-[220px] truncate text-slate-600" title={job.remarks}>
                           {job.remarks || '—'}
                         </td>
-                      </>
-                    )}
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan={49} className="py-14 text-center text-xs text-slate-400">
+                      No jobs match the current filters.
+                    </td>
                   </tr>
-                ))
-              ) : (
+                )}
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full text-left text-xs text-slate-600 border-collapse whitespace-nowrap">
+              <thead className="sticky top-0 z-20 bg-slate-50/95 backdrop-blur-xs border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
                 <tr>
-                  <td colSpan={36} className="py-14 text-center text-xs text-slate-400">
-                    <div className="flex flex-col items-center justify-center gap-1.5">
-                      <p className="text-sm font-semibold text-slate-700">No jobs registered in the Master Register</p>
-                      <p className="text-xs text-slate-400">Click &quot;Log New Job (Auto ID)&quot; above to log your first job.</p>
+                  {/* COL 1: STICKY MASTER ID (Col A) */}
+                  <th
+                    onClick={() => toggleSort('masterId')}
+                    className="sticky left-0 z-30 bg-slate-100 py-3.5 px-4 cursor-pointer hover:bg-slate-200 transition border-r border-slate-200 shadow-xs"
+                  >
+                    <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                      <span>1. Master ID</span>
+                      <ArrowUpDown className="w-3 h-3 text-slate-400" />
                     </div>
-                  </td>
+                  </th>
+
+                  {(columnGroup === 'all' || columnGroup === 'client_site') && (
+                    <>
+                      <th className="py-3.5 px-3">2. Date</th>
+                      <th className="py-3.5 px-3">3. Customer</th>
+                      <th className="py-3.5 px-3">4. Branch</th>
+                      <th className="py-3.5 px-3">5. Branch Code</th>
+                      <th className="py-3.5 px-3">6. City/State</th>
+                      <th className="py-3.5 px-3">7. Service Type</th>
+                      <th className="py-3.5 px-3 min-w-[200px]">8. Requirement</th>
+                      <th className="py-3.5 px-3">9. Priority</th>
+                      <th className="py-3.5 px-3">10. Assigned To</th>
+                      <th className="py-3.5 px-3">11. Client SPOC</th>
+                      <th className="py-3.5 px-3">12. Contact</th>
+                    </>
+                  )}
+
+                  {(columnGroup === 'all' || columnGroup === 'quotation_po') && (
+                    <>
+                      <th className="py-3.5 px-3">13. Current Status</th>
+                      <th className="py-3.5 px-3">14. Quotation No.</th>
+                      <th className="py-3.5 px-3">15. Quotation Date</th>
+                      <th className="py-3.5 px-3">16. Quoted Amount</th>
+                      <th className="py-3.5 px-3">17. Approval Status</th>
+                      <th className="py-3.5 px-3">18. Approved Amount</th>
+                      <th className="py-3.5 px-3">19. Approval Date</th>
+                      <th className="py-3.5 px-3">20. PO No.</th>
+                      <th className="py-3.5 px-3">21. PO Date</th>
+                      <th className="py-3.5 px-3">22. PO Amount</th>
+                    </>
+                  )}
+
+                  {(columnGroup === 'all' || columnGroup === 'work_wcr') && (
+                    <>
+                      <th className="py-3.5 px-3">23. Work Status</th>
+                      <th className="py-3.5 px-3">24. Planned Date</th>
+                      <th className="py-3.5 px-3">25. Completion Date</th>
+                      <th className="py-3.5 px-3">26. WCR Status</th>
+                    </>
+                  )}
+
+                  {(columnGroup === 'all' || columnGroup === 'invoice_payment') && (
+                    <>
+                      <th className="py-3.5 px-3">27. Invoice No.</th>
+                      <th className="py-3.5 px-3">28. Invoice Date</th>
+                      <th className="py-3.5 px-3">29. Invoice Amount</th>
+                      <th className="py-3.5 px-3">30. Received Amount</th>
+                      <th className="py-3.5 px-3">31. Payment Date</th>
+                      <th className="py-3.5 px-3">32. Payment Status</th>
+                      <th className="py-3.5 px-3 bg-amber-50 text-amber-900 border-l border-amber-200">
+                        33. Balance Amount (Formula)
+                      </th>
+                      <th className="py-3.5 px-3">34. Closure Date</th>
+                      <th className="py-3.5 px-3 bg-slate-100 text-slate-900">
+                        35. Final Status (Formula)
+                      </th>
+                      <th className="py-3.5 px-3">36. Remarks</th>
+                    </>
+                  )}
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {sortedJobs.length > 0 ? (
+                  sortedJobs.map((job) => (
+                    <tr
+                      key={job.masterId}
+                      onClick={() => onSelectJob(job)}
+                      className="hover:bg-slate-50/90 transition-colors cursor-pointer group"
+                    >
+                      <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 py-3.5 px-4 font-mono font-bold text-slate-900 group-hover:text-blue-600 transition border-r border-slate-200 shadow-xs">
+                        {job.masterId}
+                      </td>
+
+                      {(columnGroup === 'all' || columnGroup === 'client_site') && (
+                        <>
+                          <td className="py-3.5 px-3 font-mono text-slate-700">{job.date}</td>
+                          <td className="py-3.5 px-3 font-semibold text-slate-900">{job.customerName}</td>
+                          <td className="py-3.5 px-3 font-medium text-slate-800">{job.branchName}</td>
+                          <td className="py-3.5 px-3 font-mono text-slate-600">{job.branchCode}</td>
+                          <td className="py-3.5 px-3 text-slate-600">{job.cityState}</td>
+                          <td className="py-3.5 px-3">
+                            <ServicePill service={job.serviceType} size="sm" />
+                          </td>
+                          <td className="py-3.5 px-3 max-w-[280px] truncate text-slate-700" title={job.requirement}>
+                            {job.requirement}
+                          </td>
+                          <td className="py-3.5 px-3">
+                            <PriorityBadge priority={job.priority} size="sm" />
+                          </td>
+                          <td className="py-3.5 px-3 font-medium text-slate-800">{job.assignedTo}</td>
+                          <td className="py-3.5 px-3 text-slate-700">{job.clientSpoc}</td>
+                          <td className="py-3.5 px-3 font-mono text-[11px] text-slate-600">{job.contactPhone}</td>
+                        </>
+                      )}
+
+                      {(columnGroup === 'all' || columnGroup === 'quotation_po') && (
+                        <>
+                          <td className="py-3.5 px-3">
+                            <StatusBadge status={job.currentStatus} variant="chevron" />
+                          </td>
+                          <td className="py-3.5 px-3 font-mono text-slate-800">{job.quotationNo || '—'}</td>
+                          <td className="py-3.5 px-3 font-mono text-slate-600">{job.quotationDate || '—'}</td>
+                          <td className="py-3.5 px-3 font-mono font-semibold text-slate-900 tabular-nums">
+                            {job.quotationAmount ? formatINR(job.quotationAmount) : '—'}
+                          </td>
+                          <td className="py-3.5 px-3">
+                            <span className="px-2 py-0.5 rounded text-[11px] bg-slate-100 border border-slate-200 text-slate-700">
+                              {job.approvalStatus || 'Pending'}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-3 font-mono text-slate-800 tabular-nums">
+                            {job.approvedAmount ? formatINR(job.approvedAmount) : '—'}
+                          </td>
+                          <td className="py-3.5 px-3 font-mono text-slate-600">{job.approvalDate || '—'}</td>
+                          <td className="py-3.5 px-3 font-mono text-slate-800">{job.poNo || '—'}</td>
+                          <td className="py-3.5 px-3 font-mono text-slate-600">{job.poDate || '—'}</td>
+                          <td className="py-3.5 px-3 font-mono text-slate-800 tabular-nums">
+                            {job.poAmount ? formatINR(job.poAmount) : '—'}
+                          </td>
+                        </>
+                      )}
+
+                      {(columnGroup === 'all' || columnGroup === 'work_wcr') && (
+                        <>
+                          <td className="py-3.5 px-3">
+                            <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700">
+                              {job.workStatus || 'Not Started'}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-3 font-mono text-slate-600">{job.plannedDate || '—'}</td>
+                          <td className="py-3.5 px-3 font-mono text-slate-600">{job.completionDate || '—'}</td>
+                          <td className="py-3.5 px-3">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                                job.wcrStatus === 'Yes'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {job.wcrStatus || 'No'}
+                            </span>
+                          </td>
+                        </>
+                      )}
+
+                      {(columnGroup === 'all' || columnGroup === 'invoice_payment') && (
+                        <>
+                          <td className="py-3.5 px-3 font-mono text-slate-800">{job.invoiceNo || '—'}</td>
+                          <td className="py-3.5 px-3 font-mono text-slate-600">{job.invoiceDate || '—'}</td>
+                          <td className="py-3.5 px-3 font-mono font-bold text-slate-900 tabular-nums">
+                            {formatINR(job.invoiceAmount || 0)}
+                          </td>
+                          <td className="py-3.5 px-3 font-mono font-bold text-emerald-600 tabular-nums">
+                            {formatINR(job.receivedAmount || 0)}
+                          </td>
+                          <td className="py-3.5 px-3 font-mono text-slate-600">{job.paymentDate || '—'}</td>
+                          <td className="py-3.5 px-3">
+                            <span className="px-2 py-0.5 rounded text-[11px] bg-slate-100 text-slate-700">
+                              {job.paymentStatus || 'Not Due'}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-3 bg-amber-50/50 border-l border-amber-200 font-mono font-extrabold text-amber-950 tabular-nums">
+                            {formatINR(job.balanceAmount || 0)}
+                          </td>
+                          <td className="py-3.5 px-3 font-mono text-slate-600">{job.closureDate || '—'}</td>
+                          <td className="py-3.5 px-3 bg-slate-50 font-bold">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[11px] ${
+                                job.finalStatus === 'Closed'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-blue-100 text-blue-800'
+                              }`}
+                            >
+                              {job.finalStatus || 'Open'}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-3 max-w-[200px] truncate text-slate-500" title={job.remarks}>
+                            {job.remarks || '—'}
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={36} className="py-14 text-center text-xs text-slate-400">
+                      <div className="flex flex-col items-center justify-center gap-1.5">
+                        <p className="text-sm font-semibold text-slate-700">No jobs registered in the Master Register</p>
+                        <p className="text-xs text-slate-400">Click &quot;Log New Job (Auto ID)&quot; above to log your first job.</p>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
 

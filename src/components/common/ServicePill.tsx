@@ -37,6 +37,12 @@ export const ServicePill: React.FC<ServicePillProps> = ({ service, size = 'md' }
     case 'Carpentry':
       style = 'bg-yellow-50 text-yellow-800 border-yellow-200';
       break;
+    case 'Carpet Cleaning':
+      style = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      break;
+    case 'Shutter':
+      style = 'bg-rose-50 text-rose-700 border-rose-200';
+      break;
     case 'Security':
       style = 'bg-slate-100 text-slate-800 border-slate-300';
       break;

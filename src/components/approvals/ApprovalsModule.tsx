@@ -18,8 +18,10 @@ import {
   JobRecord,
   APPROVAL_STATUSES,
   PO_STATUSES,
+  VERBAL_MAIL_STATUSES,
   ApprovalStatus,
   PoStatus,
+  VerbalMailStatus,
 } from '../../types';
 import { formatINR } from '../../utils/formatters';
 
@@ -42,6 +44,8 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
 
   // Form State
   const [approvalStatus, setApprovalStatus] = useState<ApprovalStatus>('Approved');
+  const [verbalApprovalStatus, setVerbalApprovalStatus] = useState<VerbalMailStatus>('Done');
+  const [mailApprovalStatus, setMailApprovalStatus] = useState<VerbalMailStatus>('Done');
   const [approvedAmount, setApprovedAmount] = useState<number>(0);
   const [approvalDate, setApprovalDate] = useState(new Date().toISOString().split('T')[0]);
   const [poNo, setPoNo] = useState('');
@@ -60,6 +64,8 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
     if (jobToApprove) {
       setSelectedMasterId(jobToApprove.masterId);
       setApprovalStatus(jobToApprove.approvalStatus || 'Approved');
+      setVerbalApprovalStatus(jobToApprove.verbalApprovalStatus || 'Done');
+      setMailApprovalStatus(jobToApprove.mailApprovalStatus || 'Done');
       setApprovedAmount(jobToApprove.approvedAmount || jobToApprove.quotationAmount || 0);
       setApprovalDate(jobToApprove.approvalDate || new Date().toISOString().split('T')[0]);
       setPoNo(jobToApprove.poNo || `PO-${Math.floor(10000 + Math.random() * 90000)}`);
@@ -110,6 +116,8 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
     saveApprovalPo({
       masterId: selectedMasterId,
       approvalStatus,
+      verbalApprovalStatus,
+      mailApprovalStatus,
       approvedAmount: Number(approvedAmount) || 0,
       approvalDate,
       poNo,
@@ -266,6 +274,7 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
                 <th className="py-3.5 px-4">Corporate Client</th>
                 <th className="py-3.5 px-4">Branch Location</th>
                 <th className="py-3.5 px-4">Approval Status</th>
+                <th className="py-3.5 px-4">Verbal / Mail Approval</th>
                 <th className="py-3.5 px-4">Approved Amount</th>
                 <th className="py-3.5 px-4">PO Number</th>
                 <th className="py-3.5 px-4">PO Date</th>
@@ -304,6 +313,16 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
                       >
                         {j.approvalStatus || 'Pending'}
                       </span>
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-[11px]">
+                      <div className="flex items-center gap-1">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
+                          V: {j.verbalApprovalStatus || 'Pending'}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
+                          M: {j.mailApprovalStatus || 'Pending'}
+                        </span>
+                      </div>
                     </td>
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-900 tabular-nums">
                       {formatINR(j.approvedAmount || 0)}
@@ -436,6 +455,40 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
                       {APPROVAL_STATUSES.map((as) => (
                         <option key={as} value={as}>
                           {as}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Quote Verbal Approval Status
+                    </label>
+                    <select
+                      value={verbalApprovalStatus}
+                      onChange={(e) => setVerbalApprovalStatus(e.target.value as VerbalMailStatus)}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800"
+                    >
+                      {VERBAL_MAIL_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Mail Approval Status
+                    </label>
+                    <select
+                      value={mailApprovalStatus}
+                      onChange={(e) => setMailApprovalStatus(e.target.value as VerbalMailStatus)}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800"
+                    >
+                      {VERBAL_MAIL_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
                         </option>
                       ))}
                     </select>

@@ -10,16 +10,53 @@ import {
   X,
   Send,
   Lock,
+  Printer,
+  FileSpreadsheet,
+  FileDown,
+  Trash2,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
-import { JobRecord, QUOTATION_STATUSES, QuotationStatus } from '../../types';
+import {
+  JobRecord,
+  QUOTATION_STATUSES,
+  QuotationStatus,
+  QuotationLineItem,
+  QuotationTerms,
+  GstType,
+  UOM_OPTIONS,
+  RC_NRC_OPTIONS,
+} from '../../types';
 import { formatINR } from '../../utils/formatters';
+import {
+  DEFAULT_QUOTATION_TERMS,
+  calculateQuotationBoqTotals,
+} from '../../data/mockData';
+import {
+  exportOfficialQuotationExcel,
+  exportOfficialQuotationCSV,
+} from '../../utils/excelEngine';
+import { QuotationPreviewModal } from './QuotationPreviewModal';
 
 interface QuotationsModuleProps {
   onSelectJob: (job: JobRecord) => void;
   canManageQuotations?: boolean;
 }
+
+const createEmptyLineItem = (sn: number): QuotationLineItem => ({
+  id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+  sn,
+  description: '',
+  hsnCode: '995419',
+  uom: 'Nos',
+  rcNrc: 'RC',
+  qty: 1,
+  unitPrice: 0,
+  total: 0,
+  grossValue: 0,
+});
 
 export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
   onSelectJob,
@@ -31,18 +68,27 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [previewJob, setPreviewJob] = useState<JobRecord | null>(null);
   const [selectedMasterId, setSelectedMasterId] = useState('');
 
   // Form State
   const [quotationNo, setQuotationNo] = useState('');
   const [quotationDate, setQuotationDate] = useState(new Date().toISOString().split('T')[0]);
+  const [customerId, setCustomerId] = useState('NA');
+  const [workGivenBy, setWorkGivenBy] = useState('');
+  const [branchAddress, setBranchAddress] = useState('');
+  const [workSummary, setWorkSummary] = useState('');
   const [quotedAmount, setQuotedAmount] = useState<number>(0);
   const [quotationStatus, setQuotationStatus] = useState<QuotationStatus>('Sent');
-  const [validity, setValidity] = useState('30 Days');
-  const [description, setDescription] = useState('');
+  const [validity, setValidity] = useState('NA');
+  const [gstType, setGstType] = useState<GstType>('IGST');
+  const [roundOff, setRoundOff] = useState<number>(0);
+  const [boqItems, setBoqItems] = useState<QuotationLineItem[]>([]);
+  const [terms, setTerms] = useState<QuotationTerms>(DEFAULT_QUOTATION_TERMS);
+  const [showTermsEditor, setShowTermsEditor] = useState(false);
   const [remarks, setRemarks] = useState('');
 
-  // Jobs that have a quotation or are ready for quotation
+  // Jobs that have a quotation or are active in the pipeline
   const quotedJobs = jobs.filter(
     (j) =>
       Boolean(j.quotationNo) ||
@@ -50,43 +96,130 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
   );
 
   const totalQuotedValue = jobs.reduce((sum, j) => sum + (j.quotationAmount || 0), 0);
-  const sentQuotesCount = jobs.filter((j) => j.quotationStatus === 'Sent' || j.currentStatus === 'Quotation Sent').length;
-  const acceptedQuotesCount = jobs.filter((j) => j.quotationStatus === 'Accepted' || ['Approved', 'PO Received', 'Work In Progress', 'Completed'].includes(j.currentStatus)).length;
+  const sentQuotesCount = jobs.filter(
+    (j) => j.quotationStatus === 'Sent' || j.currentStatus === 'Quotation Sent'
+  ).length;
+  const acceptedQuotesCount = jobs.filter(
+    (j) =>
+      j.quotationStatus === 'Accepted' ||
+      ['Approved', 'PO Received', 'Work In Progress', 'Completed', 'Invoice Raised', 'Part Payment', 'Payment Received', 'Closed'].includes(
+        j.currentStatus
+      )
+  ).length;
+
+  const hydrateFromJob = (jobToQuote: JobRecord) => {
+    setSelectedMasterId(jobToQuote.masterId);
+    const nextNum = jobs.length + 88;
+    const autoQuoteNo = jobToQuote.quotationNo || `RW/QTN/26-27/${nextNum.toString().padStart(3, '0')}`;
+    setQuotationNo(autoQuoteNo);
+    setQuotationDate(jobToQuote.quotationDate || new Date().toISOString().split('T')[0]);
+    setCustomerId(jobToQuote.customerId || 'NA');
+    setWorkGivenBy(jobToQuote.workGivenBy || jobToQuote.clientSpoc || '');
+    setBranchAddress(jobToQuote.branchAddress || `${jobToQuote.branchName}, ${jobToQuote.cityState}`);
+    setWorkSummary(jobToQuote.workDescriptionSummary || jobToQuote.requirement || '');
+    setQuotationStatus(jobToQuote.quotationStatus || 'Sent');
+    setValidity(jobToQuote.quotationValidity || 'NA');
+
+    const stateStr = (jobToQuote.state || jobToQuote.cityState || '').toLowerCase();
+    const defaultGst: GstType =
+      jobToQuote.gstType || (stateStr.includes('rajasthan') ? 'CGST_SGST' : 'IGST');
+    setGstType(defaultGst);
+    setRoundOff(jobToQuote.roundOff || 0);
+    setTerms(jobToQuote.quotationTerms || DEFAULT_QUOTATION_TERMS);
+    setRemarks(jobToQuote.remarks || '');
+
+    if (jobToQuote.quotationItems && jobToQuote.quotationItems.length > 0) {
+      setBoqItems(jobToQuote.quotationItems.map((it) => ({ ...it })));
+      const sub = jobToQuote.quotationItems.reduce((s, it) => s + (Number(it.grossValue) || 0), 0);
+      setQuotedAmount(sub);
+    } else {
+      const initialAmt = jobToQuote.quotationAmount || 0;
+      setBoqItems([
+        {
+          id: `item-${Date.now()}`,
+          sn: 1,
+          description: jobToQuote.workDescriptionSummary || jobToQuote.requirement || '',
+          hsnCode: '995419',
+          uom: 'Nos',
+          rcNrc: 'RC',
+          qty: 1,
+          unitPrice: initialAmt,
+          total: initialAmt,
+          grossValue: initialAmt,
+        },
+      ]);
+      setQuotedAmount(initialAmt);
+    }
+  };
 
   const handleOpenCreate = (targetJob?: JobRecord) => {
     const jobToQuote = targetJob || (jobs.length > 0 ? jobs[0] : null);
     if (jobToQuote) {
-      setSelectedMasterId(jobToQuote.masterId);
-      const autoQuoteNo = jobToQuote.quotationNo || `QN-${Math.floor(10000 + Math.random() * 90000)}`;
-      setQuotationNo(autoQuoteNo);
-      setQuotationDate(jobToQuote.quotationDate || new Date().toISOString().split('T')[0]);
-      setQuotedAmount(jobToQuote.quotationAmount || 0);
-      setQuotationStatus(jobToQuote.quotationStatus || 'Sent');
-      setValidity(jobToQuote.quotationValidity || '30 Days');
-      setDescription(jobToQuote.requirement || '');
-      setRemarks(jobToQuote.remarks || '');
+      hydrateFromJob(jobToQuote);
     } else {
       setSelectedMasterId('');
-      setQuotationNo(`QN-${Math.floor(10000 + Math.random() * 90000)}`);
+      setQuotationNo('RW/QTN/26-27/089');
       setQuotationDate(new Date().toISOString().split('T')[0]);
+      setCustomerId('NA');
+      setWorkGivenBy('');
+      setBranchAddress('');
+      setWorkSummary('');
       setQuotedAmount(0);
       setQuotationStatus('Sent');
-      setValidity('30 Days');
-      setDescription('');
+      setValidity('NA');
+      setGstType('IGST');
+      setRoundOff(0);
+      setBoqItems([createEmptyLineItem(1)]);
+      setTerms(DEFAULT_QUOTATION_TERMS);
       setRemarks('');
     }
+    setShowTermsEditor(false);
     setIsModalOpen(true);
   };
 
   const handleMasterIdSelect = (mId: string) => {
-    setSelectedMasterId(mId);
     const matched = jobs.find((j) => j.masterId === mId);
     if (matched) {
-      setDescription(matched.requirement);
-      if (matched.quotationNo) setQuotationNo(matched.quotationNo);
-      if (matched.quotationAmount) setQuotedAmount(matched.quotationAmount);
+      hydrateFromJob(matched);
+    } else {
+      setSelectedMasterId(mId);
     }
   };
+
+  const handleLineItemChange = (
+    idx: number,
+    field: keyof QuotationLineItem,
+    value: string | number
+  ) => {
+    const updated = boqItems.map((it, i) => {
+      if (i !== idx) return it;
+      const next = { ...it, [field]: value };
+      const q = Number(next.qty) || 0;
+      const up = Number(next.unitPrice) || 0;
+      const rowTotal = Math.round(q * up * 100) / 100;
+      next.total = rowTotal;
+      next.grossValue = rowTotal;
+      return next;
+    });
+    setBoqItems(updated);
+    const newSubtotal = updated.reduce((s, r) => s + (Number(r.grossValue) || 0), 0);
+    setQuotedAmount(Math.round(newSubtotal * 100) / 100);
+  };
+
+  const handleAddLineItem = () => {
+    setBoqItems([...boqItems, createEmptyLineItem(boqItems.length + 1)]);
+  };
+
+  const handleRemoveLineItem = (idx: number) => {
+    const next = boqItems
+      .filter((_, i) => i !== idx)
+      .map((item, i) => ({ ...item, sn: i + 1 }));
+    setBoqItems(next);
+    const newSubtotal = next.reduce((s, r) => s + (Number(r.grossValue) || 0), 0);
+    setQuotedAmount(Math.round(newSubtotal * 100) / 100);
+  };
+
+  const boqTotals = calculateQuotationBoqTotals(boqItems, gstType, roundOff);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,20 +228,37 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
       return;
     }
 
+    const cleanItems = boqItems
+      .filter((it) => it.description.trim().length > 0)
+      .map((it, idx) => ({ ...it, sn: idx + 1 }));
+
+    const finalBasicAmount =
+      cleanItems.length > 0
+        ? boqTotals.subtotal
+        : Number(quotedAmount) || 0;
+
     saveQuotation({
       masterId: selectedMasterId,
       quotationNo,
       quotationDate,
-      quotationAmount: Number(quotedAmount) || 0,
+      quotationAmount: finalBasicAmount,
       quotationStatus,
       validity,
-      description,
+      customerId,
+      workGivenBy,
+      branchAddress,
+      workDescriptionSummary: workSummary,
+      description: workSummary,
+      quotationItems: cleanItems,
+      gstType,
+      roundOff: Number(roundOff) || 0,
+      quotationTerms: terms,
       remarks,
     });
 
     showToast(
-      'Quotation Saved & Synced',
-      `Quotation ${quotationNo} linked to ${selectedMasterId}. Current status advanced to Quotation Sent.`,
+      'Official Quotation & BOQ Saved',
+      `${quotationNo} (${cleanItems.length} items, Subtotal ${formatINR(finalBasicAmount)}) synced to ${selectedMasterId}.`,
       'success'
     );
 
@@ -121,6 +271,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
       j.masterId.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (j.quotationNo && j.quotationNo.toLowerCase().includes(searchQuery.toLowerCase())) ||
       j.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (j.clientName && j.clientName.toLowerCase().includes(searchQuery.toLowerCase())) ||
       j.branchName.toLowerCase().includes(searchQuery.toLowerCase());
 
     const matchesStatus =
@@ -136,47 +287,59 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
       {/* Top Banner & Action */}
       <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 shadow-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <FileText className="w-5 h-5 text-indigo-600" />
             <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-              Quotations &amp; Commercial Estimates
+              Quotations &amp; BOQ Generator
             </h2>
             <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold border border-slate-200">
-              Sheet 4: Quotation Master
+              RW/QTN Official BOQ Engine
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Author client estimates, manage validity periods, and auto-sync approved amounts into the Master Register.
+            Build line-item BOQs with HSN, UOM, RC/NRC &amp; 18% GST (IGST / CGST+SGST) and export exact Renoworld Quotations (PDF / .xlsx / .csv).
           </p>
         </div>
 
-        {canManageQuotations ? (
-          <button
-            onClick={() => handleOpenCreate()}
-            className="flex items-center gap-2 px-4 py-2.5 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-medium transition shadow-xs cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Official Quotation</span>
-          </button>
-        ) : (
-          <div className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-slate-500 rounded-lg text-xs font-medium border border-slate-200">
-            <Lock className="w-3.5 h-3.5 text-slate-400" />
-            <span>Quotations Restricted (RBAC)</span>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {jobs.length > 0 && (
+            <button
+              onClick={() => setPreviewJob(jobs[0])}
+              className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 rounded-lg text-xs font-semibold transition shadow-2xs cursor-pointer"
+            >
+              <Printer className="w-4 h-4 text-indigo-600" />
+              <span>Preview Official Format</span>
+            </button>
+          )}
+
+          {canManageQuotations ? (
+            <button
+              onClick={() => handleOpenCreate()}
+              className="flex items-center gap-2 px-4 py-2.5 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-medium transition shadow-xs cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Create / Edit BOQ Quote</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-slate-500 rounded-lg text-xs font-medium border border-slate-200">
+              <Lock className="w-3.5 h-3.5 text-slate-400" />
+              <span>Quotations Restricted (RBAC)</span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* KPI Metric Chips */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-500 font-medium">Total Pipeline Value</span>
+            <span className="text-xs text-slate-500 font-medium">Total Basic Quoted Value</span>
             <FileText className="w-4 h-4 text-blue-500" />
           </div>
           <p className="font-mono text-xl sm:text-2xl font-bold text-slate-900 mt-2 tabular-nums">
             {formatINR(totalQuotedValue)}
           </p>
-          <span className="text-[11px] text-slate-400 mt-0.5 block">Across all active quotations</span>
+          <span className="text-[11px] text-slate-400 mt-0.5 block">Before 18% GST across all quotes</span>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
@@ -187,7 +350,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
           <p className="font-mono text-xl sm:text-2xl font-bold text-amber-700 mt-2 tabular-nums">
             {sentQuotesCount} Quotes
           </p>
-          <span className="text-[11px] text-slate-400 mt-0.5 block">Awaiting formal client PO</span>
+          <span className="text-[11px] text-slate-400 mt-0.5 block">Awaiting formal verbal / mail approval</span>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
@@ -210,7 +373,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by Quotation No, Master ID, Customer, Branch..."
+            placeholder="Search by Quote No (RW/QTN...), Master ID, Client, Bank..."
             className="w-full pl-9 pr-4 py-2 bg-white border border-[#E2E8F0] rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 shadow-2xs font-mono"
           />
         </div>
@@ -239,84 +402,147 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
                 <th className="py-3.5 px-4">Quotation No.</th>
-                <th className="py-3.5 px-4">Linked Master ID</th>
-                <th className="py-3.5 px-4">Quote Date</th>
-                <th className="py-3.5 px-4">Customer &amp; Branch</th>
-                <th className="py-3.5 px-4">Quoted Amount</th>
-                <th className="py-3.5 px-4">Validity</th>
+                <th className="py-3.5 px-4">Master ID &amp; Date</th>
+                <th className="py-3.5 px-4">Client / Bank &amp; Branch</th>
+                <th className="py-3.5 px-4">BOQ Items</th>
+                <th className="py-3.5 px-4">Subtotal (Basic)</th>
+                <th className="py-3.5 px-4">Total Incl. GST</th>
                 <th className="py-3.5 px-4">Status</th>
-                <th className="py-3.5 px-4 text-right">Actions</th>
+                <th className="py-3.5 px-4 text-right">Export / Print / Edit</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredJobs.length > 0 ? (
-                filteredJobs.map((j) => (
-                  <tr
-                    key={j.masterId}
-                    className="hover:bg-slate-50/80 transition-colors group cursor-pointer"
-                    onClick={() => onSelectJob(j)}
-                  >
-                    <td className="py-3.5 px-4 font-mono font-bold text-slate-900 flex items-center gap-1.5">
-                      <span>{j.quotationNo || 'Draft Quote'}</span>
-                      <ExternalLink className="w-3 h-3 text-slate-400 opacity-0 group-hover:opacity-100 transition" />
-                    </td>
-                    <td className="py-3.5 px-4 font-mono font-semibold text-blue-600">
-                      {j.masterId}
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-slate-600">
-                      {j.quotationDate || j.date}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-slate-900">{j.customerName}</span>
-                        <span className="text-[11px] text-slate-500">{j.branchName}</span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono font-bold text-slate-900 tabular-nums">
-                      {formatINR(j.quotationAmount || 0)}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-600">
-                      {j.quotationValidity || '30 Days'}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border ${
-                          j.quotationStatus === 'Accepted'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : j.quotationStatus === 'Sent'
-                            ? 'bg-blue-50 text-blue-700 border-blue-200'
-                            : j.quotationStatus === 'Rejected'
-                            ? 'bg-rose-50 text-rose-700 border-rose-200'
-                            : 'bg-slate-100 text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        {j.quotationStatus || 'Draft'}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      {canManageQuotations ? (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenCreate(j);
-                          }}
-                          className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-md transition"
-                          title="Edit Quotation"
+                filteredJobs.map((j) => {
+                  const stateStr = (j.state || j.cityState || '').toLowerCase();
+                  const effectiveGst: GstType =
+                    j.gstType || (stateStr.includes('rajasthan') ? 'CGST_SGST' : 'IGST');
+                  const itemCnt = j.quotationItems?.length || 0;
+                  const subAmt =
+                    j.quotationItems && j.quotationItems.length > 0
+                      ? j.quotationItems.reduce((s, it) => s + (Number(it.grossValue) || 0), 0)
+                      : j.quotationAmount || 0;
+                  const gstMult = effectiveGst === 'NONE' ? 1 : 1.18;
+                  const totalInclGst = Math.round((subAmt * gstMult + (j.roundOff || 0)) * 100) / 100;
+
+                  return (
+                    <tr
+                      key={j.masterId}
+                      className="hover:bg-slate-50/80 transition-colors group cursor-pointer"
+                      onClick={() => onSelectJob(j)}
+                    >
+                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
+                        <div className="flex items-center gap-1.5">
+                          <span>{j.quotationNo || 'Draft Quote'}</span>
+                          <ExternalLink className="w-3 h-3 text-slate-400 opacity-0 group-hover:opacity-100 transition" />
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono">
+                        <div className="flex flex-col">
+                          <span className="font-semibold text-blue-600">{j.masterId}</span>
+                          <span className="text-[11px] text-slate-500">{j.quotationDate || j.date}</span>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="flex flex-col">
+                          <span className="font-semibold text-slate-900">
+                            {j.clientName && j.clientName !== 'Direct'
+                              ? `${j.clientName} • ${j.bankCompanyName || j.customerName}`
+                              : j.customerName}
+                          </span>
+                          <span className="text-[11px] text-slate-500 truncate max-w-[220px]">
+                            {j.branchName} ({j.branchCode})
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono text-[11px] font-semibold">
+                          {itemCnt > 0 ? `${itemCnt} BOQ Items` : 'Lump-sum'}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono font-semibold text-slate-800 tabular-nums">
+                        {formatINR(subAmt)}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900 tabular-nums">
+                        <div className="flex flex-col">
+                          <span>{formatINR(totalInclGst)}</span>
+                          <span className="text-[10px] text-slate-400 font-normal">
+                            {effectiveGst === 'CGST_SGST'
+                              ? 'CGST 9% + SGST 9%'
+                              : effectiveGst === 'IGST'
+                              ? 'IGST 18%'
+                              : 'No Tax'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                            j.quotationStatus === 'Accepted'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : j.quotationStatus === 'Sent'
+                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                              : j.quotationStatus === 'Rejected'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-slate-100 text-slate-700 border-slate-200'
+                          }`}
                         >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                      ) : (
-                        <Lock className="w-3.5 h-3.5 text-slate-300 ml-auto" />
-                      )}
-                    </td>
-                  </tr>
-                ))
+                          {j.quotationStatus || 'Draft'}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            onClick={() => setPreviewJob(j)}
+                            className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-md transition cursor-pointer"
+                            title="Preview & Print Official Quotation PDF"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => {
+                              exportOfficialQuotationExcel(j);
+                              showToast('Quotation .xlsx Downloaded', `Exported ${j.quotationNo || j.masterId} BOQ workbook.`, 'success');
+                            }}
+                            className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-md transition cursor-pointer"
+                            title="Download Quotation Excel (.xlsx)"
+                          >
+                            <FileSpreadsheet className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => {
+                              exportOfficialQuotationCSV(j);
+                              showToast('Quotation .csv Downloaded', `Exported ${j.quotationNo || j.masterId} exact CSV.`, 'success');
+                            }}
+                            className="p-1.5 text-sky-600 hover:bg-sky-50 rounded-md transition cursor-pointer"
+                            title="Download Exact Quotation CSV"
+                          >
+                            <FileDown className="w-3.5 h-3.5" />
+                          </button>
+                          {canManageQuotations ? (
+                            <button
+                              onClick={() => handleOpenCreate(j)}
+                              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition cursor-pointer"
+                              title="Edit BOQ Line Items & Quote Details"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          ) : (
+                            <Lock className="w-3.5 h-3.5 text-slate-300" />
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
                   <td colSpan={8} className="py-14 text-center text-xs text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-1.5">
                       <p className="text-sm font-semibold text-slate-700">No quotations logged yet</p>
-                      <p className="text-xs text-slate-400">Click &quot;Create Official Quotation&quot; above to log a commercial estimate.</p>
+                      <p className="text-xs text-slate-400">
+                        Click &quot;Create / Edit BOQ Quote&quot; above to build an official Renoworld quotation.
+                      </p>
                     </div>
                   </td>
                 </tr>
@@ -326,7 +552,14 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
         </div>
       </div>
 
-      {/* Add / Edit Quotation Modal */}
+      {/* Official Quotation Print / PDF / CSV Preview Modal */}
+      <QuotationPreviewModal
+        job={previewJob}
+        isOpen={Boolean(previewJob)}
+        onClose={() => setPreviewJob(null)}
+      />
+
+      {/* Full BOQ Line-Item Quotation Builder Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto">
           <div
@@ -334,118 +567,134 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
             className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity"
           />
 
-          <div className="flex min-h-full items-center justify-center p-4">
-            <div className="relative w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-150">
+          <div className="flex min-h-full items-center justify-center p-3 sm:p-6">
+            <div className="relative w-full max-w-5xl bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-7 animate-in fade-in zoom-in-95 duration-150">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-5">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
-                    Prepare Client Quotation (Sheet 4)
+                    Official Renoworld Quotation &amp; BOQ Builder
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Syncs quotation amount and status directly to linked Master ID.
+                    Add line items with HSN, UOM, RC/NRC, QTY &amp; Unit Price. Automatically calculates Subtotal, 18% GST, and updates Master ID.
                   </p>
                 </div>
                 <button
                   onClick={() => setIsModalOpen(false)}
-                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <form onSubmit={handleSubmit} className="space-y-4">
-                {/* Master ID Selector */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Select Linked Job (Master ID) <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={selectedMasterId}
-                    onChange={(e) => handleMasterIdSelect(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                    required
-                  >
-                    {jobs.map((j) => (
-                      <option key={j.masterId} value={j.masterId}>
-                        {j.masterId} — {j.customerName} ({j.branchName}) • {j.serviceType}
-                      </option>
-                    ))}
-                  </select>
+              <form onSubmit={handleSubmit} className="space-y-5">
+                {/* Row 1: Master ID & Quotation Header Metadata */}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 bg-slate-50/70 p-4 rounded-xl border border-slate-200">
+                  <div className="md:col-span-5">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                      Linked Job (Master ID) <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      value={selectedMasterId}
+                      onChange={(e) => handleMasterIdSelect(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 focus:outline-none focus:border-slate-900"
+                      required
+                    >
+                      {jobs.map((j) => (
+                        <option key={j.masterId} value={j.masterId}>
+                          {j.masterId} — {j.customerName} ({j.branchName})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                  {activeSelectedJob && (
-                    <div className="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
-                      <p className="font-semibold text-slate-800">
-                        {activeSelectedJob.customerName} — {activeSelectedJob.branchName}
-                      </p>
-                      <p className="mt-0.5 text-slate-500">{activeSelectedJob.requirement}</p>
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Quotation Number <span className="text-rose-500">*</span>
+                  <div className="md:col-span-3">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                      Quotation No <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="text"
                       value={quotationNo}
                       onChange={(e) => setQuotationNo(e.target.value)}
-                      placeholder="e.g. QN-88210"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                      placeholder="RW/QTN/26-27/088"
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-slate-900"
                       required
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Quotation Date <span className="text-rose-500">*</span>
+                  <div className="md:col-span-2">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                      Quote Date <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="date"
                       value={quotationDate}
                       onChange={(e) => setQuotationDate(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                      className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:border-slate-900"
                       required
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Quoted Amount (INR ₹) <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={quotedAmount || ''}
-                      onChange={(e) => setQuotedAmount(Number(e.target.value))}
-                      placeholder="e.g. 450000"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Validity Period
+                  <div className="md:col-span-2">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                      Valid Until
                     </label>
                     <input
                       type="text"
                       value={validity}
                       onChange={(e) => setValidity(e.target.value)}
-                      placeholder="e.g. 30 Days"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                      placeholder="NA / 10 Days"
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-slate-900"
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Quotation Status <span className="text-rose-500">*</span>
+                  {/* Row 2 inside header block: Customer ID, Work Given By, Branch Address, Summary */}
+                  <div className="md:col-span-2">
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Customer ID
+                    </label>
+                    <input
+                      type="text"
+                      value={customerId}
+                      onChange={(e) => setCustomerId(e.target.value)}
+                      placeholder="NA"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800"
+                    />
+                  </div>
+
+                  <div className="md:col-span-3">
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Work Given By
+                    </label>
+                    <input
+                      type="text"
+                      value={workGivenBy}
+                      onChange={(e) => setWorkGivenBy(e.target.value)}
+                      placeholder="e.g. Mr. Aditya"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800"
+                    />
+                  </div>
+
+                  <div className="md:col-span-4">
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Description of Work (Summary Header)
+                    </label>
+                    <input
+                      type="text"
+                      value={workSummary}
+                      onChange={(e) => setWorkSummary(e.target.value)}
+                      placeholder="e.g. Electrical, Carpentry and Plumber Work"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800"
+                    />
+                  </div>
+
+                  <div className="md:col-span-3">
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Quotation Status
                     </label>
                     <select
                       value={quotationStatus}
                       onChange={(e) => setQuotationStatus(e.target.value as QuotationStatus)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800"
                     >
                       {QUOTATION_STATUSES.map((qs) => (
                         <option key={qs} value={qs}>
@@ -455,30 +704,276 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                     </select>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Commercial Remarks
+                  <div className="md:col-span-12">
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Branch Address (Printed under CUSTOMER INFO){activeSelectedJob ? ` — ${activeSelectedJob.customerName}` : ''}
                     </label>
                     <input
                       type="text"
-                      value={remarks}
-                      onChange={(e) => setRemarks(e.target.value)}
-                      placeholder="e.g. Inclusive of GST and freight"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                      value={branchAddress}
+                      onChange={(e) => setBranchAddress(e.target.value)}
+                      placeholder="THE PRINCIPAL OFFICER, BRANCH ADDRESS..."
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800"
                     />
                   </div>
+                </div>
 
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Scope / Description of Work
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Scope details included in this quotation..."
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                    />
+                {/* BOQ LINE ITEMS TABLE */}
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="bg-slate-100/80 px-4 py-2.5 flex items-center justify-between border-b border-slate-200">
+                    <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                      BOQ Line Items ({boqItems.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleAddLineItem}
+                      className="flex items-center gap-1 px-2.5 py-1 bg-[#0F172A] hover:bg-slate-800 text-white rounded-md text-[11px] font-semibold transition cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add Item Row</span>
+                    </button>
+                  </div>
+
+                  <div className="overflow-x-auto max-h-72 overflow-y-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500 font-bold">
+                        <tr>
+                          <th className="py-2 px-2 text-center w-10">S.N</th>
+                          <th className="py-2 px-2 min-w-[210px]">Description of Work / Material</th>
+                          <th className="py-2 px-2 w-24">HSN Code</th>
+                          <th className="py-2 px-2 w-20">UOM</th>
+                          <th className="py-2 px-2 w-20">RC/NRC</th>
+                          <th className="py-2 px-2 w-16 text-right">QTY</th>
+                          <th className="py-2 px-2 w-24 text-right">UNIT PRICE</th>
+                          <th className="py-2 px-2 w-24 text-right">GROSS Value</th>
+                          <th className="py-2 px-2 w-10"></th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {boqItems.map((item, idx) => (
+                          <tr key={item.id} className="hover:bg-slate-50/70">
+                            <td className="py-1.5 px-2 text-center font-mono text-slate-500">
+                              {idx + 1}
+                            </td>
+                            <td className="py-1.5 px-2">
+                              <input
+                                type="text"
+                                value={item.description}
+                                onChange={(e) =>
+                                  handleLineItemChange(idx, 'description', e.target.value)
+                                }
+                                placeholder="e.g. SITC OF 2FTX2FT 40 W LED..."
+                                className="w-full px-2 py-1 border border-slate-200 rounded text-xs text-slate-900 focus:outline-none focus:border-slate-900"
+                              />
+                            </td>
+                            <td className="py-1.5 px-2">
+                              <input
+                                type="text"
+                                value={item.hsnCode}
+                                onChange={(e) =>
+                                  handleLineItemChange(idx, 'hsnCode', e.target.value)
+                                }
+                                className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono text-slate-700"
+                              />
+                            </td>
+                            <td className="py-1.5 px-2">
+                              <select
+                                value={item.uom}
+                                onChange={(e) => handleLineItemChange(idx, 'uom', e.target.value)}
+                                className="w-full px-1.5 py-1 border border-slate-200 rounded text-xs text-slate-800 bg-white"
+                              >
+                                {UOM_OPTIONS.map((u) => (
+                                  <option key={u} value={u}>
+                                    {u}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-1.5 px-2">
+                              <select
+                                value={item.rcNrc}
+                                onChange={(e) =>
+                                  handleLineItemChange(idx, 'rcNrc', e.target.value as 'RC' | 'NRC')
+                                }
+                                className="w-full px-1.5 py-1 border border-slate-200 rounded text-xs font-mono text-slate-800 bg-white"
+                              >
+                                {RC_NRC_OPTIONS.map((rc) => (
+                                  <option key={rc} value={rc}>
+                                    {rc}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-1.5 px-2">
+                              <input
+                                type="number"
+                                step="any"
+                                min="0"
+                                value={item.qty}
+                                onChange={(e) =>
+                                  handleLineItemChange(idx, 'qty', Number(e.target.value))
+                                }
+                                className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono text-right text-slate-900"
+                              />
+                            </td>
+                            <td className="py-1.5 px-2">
+                              <input
+                                type="number"
+                                step="any"
+                                min="0"
+                                value={item.unitPrice}
+                                onChange={(e) =>
+                                  handleLineItemChange(idx, 'unitPrice', Number(e.target.value))
+                                }
+                                className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono text-right text-slate-900"
+                              />
+                            </td>
+                            <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-900 tabular-nums">
+                              {formatINR(item.grossValue)}
+                            </td>
+                            <td className="py-1.5 px-2 text-center">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveLineItem(idx)}
+                                className="p-1 text-slate-400 hover:text-rose-600 rounded transition cursor-pointer"
+                                title="Remove Row"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* GST & Totals Summary Box + Remarks */}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                  <div className="md:col-span-7 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          GST Regime
+                        </label>
+                        <select
+                          value={gstType}
+                          onChange={(e) => setGstType(e.target.value as GstType)}
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800"
+                        >
+                          <option value="IGST">IGST 18% (Out-of-Rajasthan)</option>
+                          <option value="CGST_SGST">CGST 9% + SGST 9% (Intra-Rajasthan)</option>
+                          <option value="NONE">No GST (0%)</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Round Off (₹)
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          value={roundOff}
+                          onChange={(e) => setRoundOff(Number(e.target.value))}
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Commercial Remarks
+                      </label>
+                      <input
+                        type="text"
+                        value={remarks}
+                        onChange={(e) => setRemarks(e.target.value)}
+                        placeholder="e.g. Official BOQ Quote shared with client"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowTermsEditor(!showTermsEditor)}
+                      className="flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                    >
+                      {showTermsEditor ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                      <span>Customize Terms &amp; Conditions (Optional)</span>
+                    </button>
+
+                    {showTermsEditor && (
+                      <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2 text-xs">
+                        <input
+                          type="text"
+                          value={terms.paymentTerms}
+                          onChange={(e) => setTerms({ ...terms, paymentTerms: e.target.value })}
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded text-[11px]"
+                        />
+                        <input
+                          type="text"
+                          value={terms.validityDays}
+                          onChange={(e) => setTerms({ ...terms, validityDays: e.target.value })}
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded text-[11px]"
+                        />
+                        <input
+                          type="text"
+                          value={terms.deliveryTime}
+                          onChange={(e) => setTerms({ ...terms, deliveryTime: e.target.value })}
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded text-[11px]"
+                        />
+                        <input
+                          type="text"
+                          value={terms.warranty}
+                          onChange={(e) => setTerms({ ...terms, warranty: e.target.value })}
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded text-[11px]"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Totals Card */}
+                  <div className="md:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-slate-600 font-medium">SUBTOTAL (Gross Value)</span>
+                      <span className="font-mono font-bold text-slate-900 tabular-nums">
+                        {formatINR(boqTotals.subtotal)}
+                      </span>
+                    </div>
+                    {gstType === 'CGST_SGST' ? (
+                      <>
+                        <div className="flex justify-between text-slate-600">
+                          <span>SGST 9%</span>
+                          <span className="font-mono tabular-nums">{formatINR(boqTotals.sgstAmount)}</span>
+                        </div>
+                        <div className="flex justify-between text-slate-600">
+                          <span>CGST 9%</span>
+                          <span className="font-mono tabular-nums">{formatINR(boqTotals.cgstAmount)}</span>
+                        </div>
+                      </>
+                    ) : gstType === 'IGST' ? (
+                      <div className="flex justify-between text-slate-600">
+                        <span>IGST 18%</span>
+                        <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                          {formatINR(boqTotals.igstAmount)}
+                        </span>
+                      </div>
+                    ) : null}
+                    <div className="flex justify-between text-slate-600">
+                      <span>Round Off</span>
+                      <span className="font-mono tabular-nums">{formatINR(boqTotals.roundOff)}</span>
+                    </div>
+                    <div className="pt-2 border-t border-slate-300 flex justify-between items-center text-sm font-extrabold text-slate-900">
+                      <span>TOTAL QUOTE AMOUNT</span>
+                      <span className="font-mono text-indigo-700 tabular-nums">
+                        {formatINR(boqTotals.totalQuoteAmount)}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -492,10 +987,10 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="flex items-center gap-1.5 px-4 py-2 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-medium transition cursor-pointer shadow-xs"
+                    className="flex items-center gap-1.5 px-5 py-2.5 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition cursor-pointer shadow-xs"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Save &amp; Sync to Master ID</span>
+                    <span>Save BOQ &amp; Sync Master ID</span>
                   </button>
                 </div>
               </form>

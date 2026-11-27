@@ -30,19 +30,49 @@ export const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'] as const;
 export type Priority = typeof PRIORITIES[number] | 'Critical';
 
 export const SERVICE_TYPES = [
+  'Electrical',
+  'Carpentry',
+  'Plumbing',
+  'AC / HVAC',
+  'Carpet Cleaning',
+  'Shutter',
   'Interior & Fit Out',
   'Repair & Maintenance',
-  'Electrical',
-  'AC / HVAC',
   'Civil',
-  'Plumbing',
-  'Carpentry',
   'Facility Management',
   'ATM Maintenance',
   'Security',
   'Other',
 ] as const;
 export type ServiceType = typeof SERVICE_TYPES[number];
+
+export const UOM_OPTIONS = ['Nos', 'Sqft', 'Rft', 'Mtr', 'Set', 'LS', 'Kg', 'Ltr', 'Hours', 'Days'] as const;
+export const RC_NRC_OPTIONS = ['RC', 'NRC'] as const;
+export const VERBAL_MAIL_STATUSES = ['Pending', 'Done', 'NA'] as const;
+export type VerbalMailStatus = typeof VERBAL_MAIL_STATUSES[number];
+export type GstType = 'IGST' | 'CGST_SGST' | 'NONE';
+
+export interface QuotationLineItem {
+  id: string;
+  sn: number;
+  description: string;
+  hsnCode: string;
+  uom: string;
+  rcNrc: 'RC' | 'NRC';
+  qty: number;
+  unitPrice: number;
+  total: number;
+  grossValue: number;
+}
+
+export interface QuotationTerms {
+  paymentTerms: string;
+  validityDays: string;
+  deliveryTime: string;
+  warranty: string;
+  taxesNote: string;
+  additionalCostsNote: string;
+}
 
 export const QUOTATION_STATUSES = [
   'Draft',
@@ -93,20 +123,23 @@ export type PaymentMode = typeof PAYMENT_MODES[number];
 export const FINAL_STATUSES = ['Open', 'Closed'] as const;
 export type FinalStatus = typeof FINAL_STATUSES[number];
 
-// Section 6.1 Customer & Branch Master (12 Fields)
+// Section 6.1 Customer & Branch Master (Extended with Aggregator / End-Bank & Site Contact)
 export interface CustomerBranch {
-  customerId: string;      // e.g. CUST-0001
-  customerName: string;    // e.g. HDFC Bank Ltd
-  branchCode: string;      // e.g. MUM-01 / 0001
-  branchName: string;      // e.g. Mumbai Apex Hub
-  address?: string;        // Full street address
-  city: string;            // e.g. Mumbai
-  state: string;           // e.g. Maharashtra
-  clientSpoc: string;      // Single Point of Contact
-  contactPhone: string;    // SPOC Phone number
-  email?: string;          // Official email
-  gstin?: string;          // 15-character GSTIN
-  remarks?: string;        // Client notes
+  customerId: string;        // e.g. CUST-0001 or NA
+  clientName?: string;       // e.g. Bluspring or Direct
+  customerName: string;      // Bank/Company Name e.g. CSB Bank Ltd, Indusind Bank, BSH
+  branchCode: string;        // e.g. 631, MUM-01, NA
+  branchName: string;        // e.g. Bhajanpura - New Delhi Branch
+  address?: string;          // Full street address
+  city: string;              // Region / City e.g. New Delhi, Mohali
+  state: string;             // e.g. Delhi, Punjab, Haryana, Rajasthan
+  clientSpoc: string;        // Bank/Company SPOC Name
+  contactPhone: string;      // Bank/Company SPOC Number
+  siteContactPerson?: string;// Site Contact Person
+  siteContactNumber?: string;// Site Contact Number
+  email?: string;            // Official email
+  gstin?: string;            // 15-character GSTIN
+  remarks?: string;          // Client notes
 }
 
 // Section 6.2 Master Register (All 36 Columns)
@@ -184,7 +217,41 @@ export interface JobRecord {
   // Col 36: Remarks
   remarks?: string;
 
-  // Additional Supporting Execution & Commercial Fields
+  // Additional Supporting Execution, Commercial & 49-Col Renoworld Tracker Fields
+  customerId?: string;
+  clientName?: string;           // Aggregator / Client Name (e.g. Bluspring, Direct)
+  bankCompanyName?: string;      // End Bank / Company (e.g. CSB Bank Ltd, Indusind Bank, BSH)
+  branchAddress?: string;        // Full Branch Address
+  workGivenBy?: string;          // e.g. Mr. Aditya
+  siteContactPerson?: string;    // On-site contact name
+  siteContactNumber?: string;    // On-site contact number
+  region?: string;               // City / Region e.g. Mohali, New Delhi
+  state?: string;                // State e.g. Delhi, Punjab, Haryana, Rajasthan
+  callReceivedDate?: string;     // Call Received Date
+  ageing?: number;               // Computed ageing in days
+  verbalApprovalStatus?: VerbalMailStatus; // Quote Verbal Approval Status (Pending / Done / NA)
+  mailApprovalStatus?: VerbalMailStatus;   // Mail Approval Status (Pending / Done / NA)
+  wcrDate?: string;              // WCR completion date
+  billingMonth?: string;         // Month e.g. 2026-05-01
+  basicAmount?: number;          // Basic taxable amount before GST
+  gstAmount?: number;            // 18% GST computed (Basic * 0.18)
+  netProfit?: number;            // Computed Basic Amount - EXP Amount
+  renoPercent?: number;          // Computed (Net Profit / Basic Amount) * 100
+  billStatus?: 'Pending' | 'Done'; // Bill Status
+  advanceAmount?: number;        // Advance paid if any
+  renoworldRemarks?: string;     // Internal Renoworld Remarks
+  partnerName?: string;          // Partner / Technician / Vendor Name
+  partnerContactNo?: string;     // Partner contact number
+  accountManager?: string;       // Account Manager name
+
+  // Official Line-Item BOQ Quotation Support
+  workDescriptionSummary?: string; // Overall work summary e.g. "Electrical, Carpentry and Plumber Work"
+  quotationItems?: QuotationLineItem[];
+  gstType?: GstType;             // IGST (18%) vs CGST_SGST (9%+9%) vs NONE
+  roundOff?: number;
+  quotationTerms?: QuotationTerms;
+
+  // Legacy / Workflow flags
   quotationValidity?: string;
   quotationStatus?: QuotationStatus;
   poStatus?: PoStatus;
@@ -199,6 +266,7 @@ export interface JobRecord {
 
 export type MasterRegisterColumnGroup =
   | 'all'
+  | 'tracker_49'
   | 'client_site'
   | 'quotation_po'
   | 'work_wcr'

@@ -10,11 +10,13 @@ import {
   ArrowRight,
   ShieldCheck,
   Check,
+  Printer,
 } from 'lucide-react';
 import { JobRecord, CURRENT_STATUSES, PipelineStatus } from '../../types';
 import { formatINR } from '../../utils/formatters';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
+import { QuotationPreviewModal } from '../quotations/QuotationPreviewModal';
 
 interface MasterIdInspectorDrawerProps {
   job: JobRecord | null;
@@ -36,6 +38,7 @@ export const MasterIdInspectorDrawer: React.FC<MasterIdInspectorDrawerProps> = (
     : null;
 
   const [isConsolidated, setIsConsolidated] = useState(false);
+  const [isQuotePreviewOpen, setIsQuotePreviewOpen] = useState(false);
 
   useEffect(() => {
     if (job) {
@@ -154,6 +157,14 @@ export const MasterIdInspectorDrawer: React.FC<MasterIdInspectorDrawerProps> = (
 
             <div className="flex items-center gap-2">
               <button
+                onClick={() => setIsQuotePreviewOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold transition cursor-pointer"
+                title="Open Printable Official Quotation & CSV/Excel Export"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Official Quote</span>
+              </button>
+              <button
                 onClick={onClose}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
               >
@@ -249,24 +260,24 @@ export const MasterIdInspectorDrawer: React.FC<MasterIdInspectorDrawerProps> = (
                     <div>
                       <span className="text-slate-400 block text-[11px]">Quotation No.</span>
                       <span className="font-mono font-medium text-slate-800">
-                        {job.quotationNo || 'QN-88210'}
+                        {job.quotationNo || '—'}
                       </span>
                     </div>
                     <div>
                       <span className="text-slate-400 block text-[11px]">Validity</span>
-                      <span className="text-slate-800">{job.quotationValidity || '30 Days'}</span>
+                      <span className="text-slate-800">{job.quotationValidity || 'NA'}</span>
                     </div>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[11px]">Quoted Amount</span>
+                    <span className="text-slate-400 block text-[11px]">Quoted Amount (Basic)</span>
                     <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
-                      {formatINR(job.quotationAmount || 450000)}
+                      {job.quotationAmount ? formatINR(job.quotationAmount) : '—'}
                     </span>
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[11px]">Quotation Status</span>
                     <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      {job.quotationStatus || 'Accepted'}
+                      {job.quotationStatus || 'Draft'}
                     </span>
                   </div>
                 </div>
@@ -283,13 +294,13 @@ export const MasterIdInspectorDrawer: React.FC<MasterIdInspectorDrawerProps> = (
                     <div>
                       <span className="text-slate-400 block text-[11px]">PO No.</span>
                       <span className="font-mono font-medium text-slate-800">
-                        {job.poNo || 'PO-33421'}
+                        {job.poNo || '—'}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-400 block text-[11px]">Approval Status</span>
+                      <span className="text-slate-400 block text-[11px]">Approval (Verbal / Mail)</span>
                       <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-teal-50 text-teal-700 border border-teal-200">
-                        {job.approvalStatus || 'Approved'}
+                        {job.approvalStatus || 'Pending'} ({job.verbalApprovalStatus || 'Pending'}/{job.mailApprovalStatus || 'Pending'})
                       </span>
                     </div>
                   </div>
@@ -297,13 +308,13 @@ export const MasterIdInspectorDrawer: React.FC<MasterIdInspectorDrawerProps> = (
                     <div>
                       <span className="text-slate-400 block text-[11px]">Approved Amount</span>
                       <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
-                        {formatINR(job.approvedAmount || 450000)}
+                        {job.approvedAmount ? formatINR(job.approvedAmount) : '—'}
                       </span>
                     </div>
                     <div>
                       <span className="text-slate-400 block text-[11px]">PO Amount</span>
                       <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
-                        {formatINR(job.poAmount || 450000)}
+                        {job.poAmount ? formatINR(job.poAmount) : '—'}
                       </span>
                     </div>
                   </div>
@@ -314,45 +325,51 @@ export const MasterIdInspectorDrawer: React.FC<MasterIdInspectorDrawerProps> = (
               <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-3">
                 <div className="flex items-center gap-2 text-xs font-bold text-slate-900 border-b border-slate-100 pb-2">
                   <Wrench className="w-4 h-4 text-orange-600" />
-                  <span>Work Execution</span>
+                  <span>Work Execution &amp; Profit</span>
                 </div>
                 <div className="space-y-2 text-xs">
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <span className="text-slate-400 block text-[11px]">Assigned Engineer</span>
-                      <span className="font-medium text-slate-800">{job.assignedTo}</span>
+                      <span className="text-slate-400 block text-[11px]">Account Manager</span>
+                      <span className="font-medium text-slate-800">{job.accountManager || job.assignedTo || '—'}</span>
                     </div>
                     <div>
-                      <span className="text-slate-400 block text-[11px]">Technician / Vendor</span>
-                      <span className="font-medium text-slate-800">{job.technicianName || 'Rajesh Verma'}</span>
+                      <span className="text-slate-400 block text-[11px]">Partner / Technician</span>
+                      <span className="font-medium text-slate-800">{job.partnerName || job.technicianName || 'Unassigned'}</span>
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
                     <div>
-                      <span className="text-slate-400 block">Site Visit</span>
-                      <span className="font-mono text-slate-700">{job.siteVisitDate || '03/03/2026'}</span>
+                      <span className="text-slate-400 block">WCR Date</span>
+                      <span className="font-mono text-slate-700">{job.wcrDate || '—'}</span>
                     </div>
                     <div>
                       <span className="text-slate-400 block">Planned</span>
-                      <span className="font-mono text-slate-700">{job.plannedDate || '03/03/2026'}</span>
+                      <span className="font-mono text-slate-700">{job.plannedDate || '—'}</span>
                     </div>
                     <div>
                       <span className="text-slate-400 block">Completion</span>
-                      <span className="font-mono text-slate-700">{job.completionDate || '03/03/2026'}</span>
+                      <span className="font-mono text-slate-700">{job.completionDate || '—'}</span>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div className="grid grid-cols-3 gap-2 pt-1">
                     <div>
                       <span className="text-slate-400 block text-[11px]">WCR Status</span>
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <Check className="w-3 h-3" />
-                        {job.wcrStatus === 'Yes' ? 'Verified (Yes)' : 'Pending (No)'}
+                        {job.wcrStatus === 'Yes' ? 'Done' : 'Pending'}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-400 block text-[11px]">Actual Expense</span>
+                      <span className="text-slate-400 block text-[11px]">EXP Amount</span>
                       <span className="font-mono font-bold text-slate-900 tabular-nums">
-                        {formatINR(job.actualExpense || 120000)}
+                        {formatINR(job.actualExpense || 0)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block text-[11px]">Net Profit (Reno %)</span>
+                      <span className="font-mono font-bold text-emerald-700 tabular-nums">
+                        {formatINR(job.netProfit || 0)} ({(job.renoPercent || 0).toFixed(1)}%)
                       </span>
                     </div>
                   </div>
@@ -391,25 +408,25 @@ export const MasterIdInspectorDrawer: React.FC<MasterIdInspectorDrawerProps> = (
                 <div>
                   <span className="text-slate-400 block text-[11px]">Invoice No.</span>
                   <span className="font-mono font-semibold text-slate-800">
-                    {job.invoiceNo || 'INV-44910'}
+                    {job.invoiceNo || '—'}
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[11px]">Invoice Amount</span>
                   <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
-                    {formatINR(job.invoiceAmount || 450000)}
+                    {formatINR(job.invoiceAmount || 0)}
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[11px]">Received Amount</span>
                   <span className="font-mono text-sm font-bold text-emerald-600 tabular-nums">
-                    {formatINR(job.receivedAmount || 450000)}
+                    {formatINR(job.receivedAmount || 0)}
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[11px]">UTR / Reference</span>
                   <span className="font-mono text-xs text-slate-700 truncate block">
-                    {job.utrReference || 'UTIB00021312'}
+                    {job.utrReference || '—'}
                   </span>
                 </div>
               </div>
@@ -483,6 +500,13 @@ export const MasterIdInspectorDrawer: React.FC<MasterIdInspectorDrawerProps> = (
           </div>
         </div>
       </div>
+
+      {/* Printable Official Quotation Modal */}
+      <QuotationPreviewModal
+        job={job}
+        isOpen={isQuotePreviewOpen}
+        onClose={() => setIsQuotePreviewOpen(false)}
+      />
     </div>
   );
 };

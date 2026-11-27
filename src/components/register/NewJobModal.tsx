@@ -31,13 +31,18 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
   const [jobDate, setJobDate] = useState(todayStr);
   const [generatedMasterId, setGeneratedMasterId] = useState('');
   const [selectedCustomerBranchKey, setSelectedCustomerBranchKey] = useState('');
+  const [customerId, setCustomerId] = useState('');
+  const [clientName, setClientName] = useState('Direct');
   const [customerName, setCustomerName] = useState('');
   const [branchName, setBranchName] = useState('');
   const [branchCode, setBranchCode] = useState('');
+  const [branchAddress, setBranchAddress] = useState('');
   const [cityState, setCityState] = useState('');
   const [clientSpoc, setClientSpoc] = useState('');
   const [contactPhone, setContactPhone] = useState('');
-  const [serviceType, setServiceType] = useState<ServiceType>('Interior & Fit Out');
+  const [siteContactPerson, setSiteContactPerson] = useState('');
+  const [siteContactNumber, setSiteContactNumber] = useState('');
+  const [serviceType, setServiceType] = useState<ServiceType>('Electrical');
   const [requirement, setRequirement] = useState('');
   const [priority, setPriority] = useState<Priority>('High');
   const [assignedTo, setAssignedTo] = useState('');
@@ -65,12 +70,17 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
       const first = customers[0];
       const key = `${first.customerId}__${first.branchCode}`;
       setSelectedCustomerBranchKey(key);
+      setCustomerId(first.customerId);
+      setClientName(first.clientName || 'Direct');
       setCustomerName(first.customerName);
       setBranchName(first.branchName);
       setBranchCode(first.branchCode);
+      setBranchAddress(first.address || '');
       setCityState(`${first.city}, ${first.state}`);
       setClientSpoc(first.clientSpoc);
       setContactPhone(first.contactPhone);
+      setSiteContactPerson(first.siteContactPerson || first.clientSpoc);
+      setSiteContactNumber(first.siteContactNumber || first.contactPhone);
     }
   }, [customers, selectedCustomerBranchKey]);
 
@@ -80,12 +90,17 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
     const [cId, bCode] = key.split('__');
     const matched = customers.find((c) => c.customerId === cId && c.branchCode === bCode);
     if (matched) {
+      setCustomerId(matched.customerId);
+      setClientName(matched.clientName || 'Direct');
       setCustomerName(matched.customerName);
       setBranchName(matched.branchName);
       setBranchCode(matched.branchCode);
+      setBranchAddress(matched.address || '');
       setCityState(`${matched.city}, ${matched.state}`);
       setClientSpoc(matched.clientSpoc);
       setContactPhone(matched.contactPhone);
+      setSiteContactPerson(matched.siteContactPerson || matched.clientSpoc);
+      setSiteContactNumber(matched.siteContactNumber || matched.contactPhone);
     }
   };
 
@@ -108,19 +123,34 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
       return;
     }
 
+    const region = cityState.includes(',') ? cityState.split(',')[0].trim() : cityState.trim();
+    const state = cityState.includes(',') ? cityState.split(',')[1].trim() : '';
+
     const newJob = addJob({
       masterId: generatedMasterId,
       date: jobDate,
+      callReceivedDate: jobDate,
+      customerId: customerId || 'NA',
+      clientName: clientName || 'Direct',
+      bankCompanyName: customerName,
       customerName,
       branchName,
       branchCode,
+      branchAddress: branchAddress || branchName,
+      region,
+      state,
       cityState,
       serviceType,
       requirement,
+      workDescriptionSummary: requirement,
       priority,
       assignedTo,
+      accountManager: assignedTo,
       clientSpoc,
+      workGivenBy: clientSpoc,
       contactPhone,
+      siteContactPerson: siteContactPerson || clientSpoc,
+      siteContactNumber: siteContactNumber || contactPhone,
       currentStatus,
       quotationNo: quotationNo.trim() || undefined,
       quotationDate: quotationNo ? jobDate : undefined,

@@ -77,6 +77,8 @@ export const Header: React.FC<HeaderProps> = ({
     ? jobs.filter(
         (j) =>
           j.masterId.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (j.quotationNo && j.quotationNo.toLowerCase().includes(searchQuery.toLowerCase())) ||
+          (j.clientName && j.clientName.toLowerCase().includes(searchQuery.toLowerCase())) ||
           j.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
           j.branchName.toLowerCase().includes(searchQuery.toLowerCase()) ||
           j.serviceType.toLowerCase().includes(searchQuery.toLowerCase())
@@ -86,7 +88,7 @@ export const Header: React.FC<HeaderProps> = ({
   const handleExport = () => {
     try {
       exportExcelWorkbook(jobs, customers, kpis);
-      showToast('11-Sheet Excel Exported', 'Downloaded Renoworld_Blank_Excel_CRM_Template.xlsx successfully.', 'success');
+      showToast('Master Workbook Exported', 'Downloaded 12-sheet Excel workbook including Renoworld 49-Col Tracker.', 'success');
     } catch (e) {
       showToast('Export Failed', 'An error occurred during Excel generation.', 'error');
     }

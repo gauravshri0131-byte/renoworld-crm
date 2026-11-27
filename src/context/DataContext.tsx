@@ -10,6 +10,10 @@ import {
   PoStatus,
   WorkStatus,
   WcrStatus,
+  QuotationLineItem,
+  QuotationTerms,
+  GstType,
+  VerbalMailStatus,
 } from '../types';
 import {
   INITIAL_JOBS,
@@ -17,8 +21,9 @@ import {
   calculateJobDerivedFields,
 } from '../data/mockData';
 
-const JOBS_STORAGE_KEY = 'renoworld_crm_jobs_v3';
-const CUSTOMERS_STORAGE_KEY = 'renoworld_crm_customers_v3';
+const JOBS_STORAGE_KEY = 'renoworld_crm_jobs_v4';
+const CUSTOMERS_STORAGE_KEY = 'renoworld_crm_customers_v4';
+const BLANK_MODE_KEY = 'renoworld_crm_blank_mode_v4';
 
 interface DataContextType {
   jobs: JobRecord[];
@@ -38,21 +43,31 @@ interface DataContextType {
   toggleProductionMode: () => void;
   importData: (newJobs: JobRecord[], newCustomers: CustomerBranch[]) => void;
 
-  // Phase 3 Operational Lifecycle Modules Sync Actions
+  // Phase 3 & Renoworld Operational Lifecycle Modules Sync Actions
   saveQuotation: (data: {
     masterId: string;
     quotationNo: string;
     quotationDate: string;
     description?: string;
+    workDescriptionSummary?: string;
+    workGivenBy?: string;
+    customerId?: string;
+    branchAddress?: string;
     quotationAmount: number;
     quotationStatus: QuotationStatus;
     validity: string;
+    quotationItems?: QuotationLineItem[];
+    gstType?: GstType;
+    roundOff?: number;
+    quotationTerms?: QuotationTerms;
     remarks?: string;
   }) => void;
 
   saveApprovalPo: (data: {
     masterId: string;
     approvalStatus: ApprovalStatus;
+    verbalApprovalStatus?: VerbalMailStatus;
+    mailApprovalStatus?: VerbalMailStatus;
     approvedAmount: number;
     approvalDate: string;
     poNo: string;
@@ -66,9 +81,12 @@ interface DataContextType {
     masterId: string;
     assignedTo?: string;
     technicianName?: string;
+    partnerName?: string;
+    partnerContactNo?: string;
     siteVisitDate?: string;
     plannedDate?: string;
     completionDate?: string;
+    wcrDate?: string;
     workStatus: WorkStatus;
     wcrStatus: WcrStatus;
     actualExpense?: number;
@@ -101,7 +119,7 @@ interface DataContextType {
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Purge any legacy demo data stored in v1 keys
+  // Purge any legacy demo data stored in old keys
   useEffect(() => {
     try {
       localStorage.removeItem('renoworld_crm_jobs_v1');
@@ -112,9 +130,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  // Initialize jobs from localStorage or fallback to INITIAL_JOBS (3 clean demo records)
+  // Initialize jobs from localStorage or fallback to INITIAL_JOBS
   const [jobs, setJobs] = useState<JobRecord[]>(() => {
     try {
+      if (localStorage.getItem(BLANK_MODE_KEY) === 'true') return [];
       const saved = localStorage.getItem(JOBS_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
@@ -128,9 +147,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return INITIAL_JOBS;
   });
 
-  // Initialize customers from localStorage or fallback to INITIAL_CUSTOMERS (3 clean demo records)
+  // Initialize customers from localStorage or fallback to INITIAL_CUSTOMERS
   const [customers, setCustomers] = useState<CustomerBranch[]>(() => {
     try {
+      if (localStorage.getItem(BLANK_MODE_KEY) === 'true') return [];
       const saved = localStorage.getItem(CUSTOMERS_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
@@ -188,37 +208,42 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return `${prefix}${seqStr}`;
   };
 
-  // Add Job with Rule 1 & Rule 6 enforcement
+  // Add Job with Rule 1 & Rule 6 + 49-Col Tracker formula enforcement
   const addJob = (
     jobData: Omit<JobRecord, 'masterId' | 'balanceAmount' | 'finalStatus'> & { masterId?: string }
   ): JobRecord => {
     const masterId = jobData.masterId?.trim() || generateNextMasterId(jobData.date);
-    const { balanceAmount, finalStatus } = calculateJobDerivedFields(jobData);
+    const derived = calculateJobDerivedFields(jobData);
 
     const newJob: JobRecord = {
       ...jobData,
       masterId,
-      balanceAmount,
-      finalStatus,
+      clientName: jobData.clientName || 'Direct',
+      bankCompanyName: jobData.bankCompanyName || jobData.customerName,
+      callReceivedDate: jobData.callReceivedDate || jobData.date,
+      billingMonth: jobData.billingMonth || `${(jobData.date || new Date().toISOString().split('T')[0]).slice(0, 7)}-01`,
+      accountManager: jobData.accountManager || jobData.assignedTo,
+      partnerName: jobData.partnerName || jobData.technicianName,
+      ...derived,
     };
 
+    localStorage.removeItem(BLANK_MODE_KEY);
     setJobs((prev) => [newJob, ...prev]);
     return newJob;
   };
 
-  // Update Job with Rule 6 enforcement
+  // Update Job with Rule 6 + 49-Col Tracker formula enforcement
   const updateJob = (masterId: string, updates: Partial<JobRecord>) => {
     setJobs((prev) =>
       prev.map((job) => {
         if (job.masterId !== masterId) return job;
 
         const merged: JobRecord = { ...job, ...updates };
-        const { balanceAmount, finalStatus } = calculateJobDerivedFields(merged);
+        const derived = calculateJobDerivedFields(merged);
 
         return {
           ...merged,
-          balanceAmount,
-          finalStatus,
+          ...derived,
         };
       })
     );
@@ -257,15 +282,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
-  // 1. Quotations Module Sync Action
+  // 1. Quotations Module Sync Action (with BOQ Line Items & GST calculation)
   const saveQuotation = (data: {
     masterId: string;
     quotationNo: string;
     quotationDate: string;
     description?: string;
+    workDescriptionSummary?: string;
+    workGivenBy?: string;
+    customerId?: string;
+    branchAddress?: string;
     quotationAmount: number;
     quotationStatus: QuotationStatus;
     validity: string;
+    quotationItems?: QuotationLineItem[];
+    gstType?: GstType;
+    roundOff?: number;
+    quotationTerms?: QuotationTerms;
     remarks?: string;
   }) => {
     setJobs((prev) =>
@@ -275,7 +308,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         let nextStatus: PipelineStatus = job.currentStatus;
         if (data.quotationStatus === 'Sent' && job.currentStatus === 'New') {
           nextStatus = 'Quotation Sent';
-        } else if (data.quotationStatus === 'Accepted' && (job.currentStatus === 'New' || job.currentStatus === 'Quotation Sent')) {
+        } else if (
+          data.quotationStatus === 'Accepted' &&
+          (job.currentStatus === 'New' || job.currentStatus === 'Quotation Sent')
+        ) {
           nextStatus = 'Approved';
         }
 
@@ -287,21 +323,31 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           quotationStatus: data.quotationStatus,
           quotationValidity: data.validity,
           requirement: data.description || job.requirement,
+          workDescriptionSummary: data.workDescriptionSummary || job.workDescriptionSummary,
+          workGivenBy: data.workGivenBy || job.workGivenBy,
+          customerId: data.customerId !== undefined ? data.customerId : job.customerId,
+          branchAddress: data.branchAddress !== undefined ? data.branchAddress : job.branchAddress,
+          quotationItems: data.quotationItems !== undefined ? data.quotationItems : job.quotationItems,
+          gstType: data.gstType !== undefined ? data.gstType : job.gstType,
+          roundOff: data.roundOff !== undefined ? data.roundOff : job.roundOff,
+          quotationTerms: data.quotationTerms || job.quotationTerms,
           currentStatus: nextStatus,
           remarks: data.remarks || job.remarks,
           updatedOn: 'Quotation Updated',
         };
 
-        const { balanceAmount, finalStatus } = calculateJobDerivedFields(merged);
-        return { ...merged, balanceAmount, finalStatus };
+        const derived = calculateJobDerivedFields(merged);
+        return { ...merged, ...derived };
       })
     );
   };
 
-  // 2. Approvals & POs Module Sync Action
+  // 2. Approvals & POs Module Sync Action (with Verbal & Mail Approval)
   const saveApprovalPo = (data: {
     masterId: string;
     approvalStatus: ApprovalStatus;
+    verbalApprovalStatus?: VerbalMailStatus;
+    mailApprovalStatus?: VerbalMailStatus;
     approvedAmount: number;
     approvalDate: string;
     poNo: string;
@@ -324,7 +370,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const merged: JobRecord = {
           ...job,
           approvalStatus: data.approvalStatus,
+          verbalApprovalStatus: data.verbalApprovalStatus || job.verbalApprovalStatus,
+          mailApprovalStatus: data.mailApprovalStatus || job.mailApprovalStatus,
           approvedAmount: data.approvedAmount,
+          basicAmount: data.approvedAmount > 0 ? data.approvedAmount : job.basicAmount,
           approvalDate: data.approvalDate,
           poNo: data.poNo,
           poDate: data.poDate,
@@ -335,20 +384,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           updatedOn: 'PO/Approval Synced',
         };
 
-        const { balanceAmount, finalStatus } = calculateJobDerivedFields(merged);
-        return { ...merged, balanceAmount, finalStatus };
+        const derived = calculateJobDerivedFields(merged);
+        return { ...merged, ...derived };
       })
     );
   };
 
-  // 3. Work Execution & WCR Module Sync Action
+  // 3. Work Execution & WCR Module Sync Action (with Partner & WCR Date)
   const saveWorkExecution = (data: {
     masterId: string;
     assignedTo?: string;
     technicianName?: string;
+    partnerName?: string;
+    partnerContactNo?: string;
     siteVisitDate?: string;
     plannedDate?: string;
     completionDate?: string;
+    wcrDate?: string;
     workStatus: WorkStatus;
     wcrStatus: WcrStatus;
     actualExpense?: number;
@@ -365,13 +417,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           nextStatus = 'Work In Progress';
         }
 
+        const partner = data.partnerName || data.technicianName || job.partnerName || job.technicianName;
+
         const merged: JobRecord = {
           ...job,
           assignedTo: data.assignedTo || job.assignedTo,
-          technicianName: data.technicianName || job.technicianName,
+          accountManager: data.assignedTo || job.accountManager || job.assignedTo,
+          technicianName: partner,
+          partnerName: partner,
+          partnerContactNo: data.partnerContactNo !== undefined ? data.partnerContactNo : job.partnerContactNo,
           siteVisitDate: data.siteVisitDate || job.siteVisitDate,
           plannedDate: data.plannedDate || job.plannedDate,
           completionDate: data.completionDate || job.completionDate,
+          wcrDate: data.wcrDate || (data.wcrStatus === 'Yes' && !job.wcrDate ? data.completionDate || new Date().toISOString().split('T')[0] : job.wcrDate),
           workStatus: data.workStatus,
           wcrStatus: data.wcrStatus,
           actualExpense: data.actualExpense !== undefined ? data.actualExpense : job.actualExpense,
@@ -380,8 +438,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           updatedOn: 'Work Execution Updated',
         };
 
-        const { balanceAmount, finalStatus } = calculateJobDerivedFields(merged);
-        return { ...merged, balanceAmount, finalStatus };
+        const derived = calculateJobDerivedFields(merged);
+        return { ...merged, ...derived };
       })
     );
   };
@@ -406,13 +464,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!data.masterIds.includes(job.masterId)) return job;
 
         const allocatedInv = data.amounts[job.masterId] || job.invoiceAmount || 0;
-        // Allocate received amount proportionally or in full if exact match
         let allocatedRec = 0;
         if (totalInvoiceAmount > 0 && totalRec > 0) {
           if (totalRec >= totalInvoiceAmount) {
             allocatedRec = allocatedInv;
           } else {
-            allocatedRec = Math.round((allocatedInv / totalInvoiceAmount) * totalRec);
+            allocatedRec = Math.round(((allocatedInv / totalInvoiceAmount) * totalRec) * 100) / 100;
           }
         }
 
@@ -428,18 +485,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           invoiceNo: data.invoiceNo,
           invoiceDate: data.invoiceDate,
           invoiceAmount: allocatedInv,
+          billStatus: 'Done',
           receivedAmount: allocatedRec,
           isConsolidated: isMultiJob,
           paymentDate: allocatedRec > 0 ? data.invoiceDate : job.paymentDate,
-          paymentStatus: allocatedRec >= allocatedInv && allocatedInv > 0 ? 'Received' : (allocatedRec > 0 ? 'Part Received' : 'Pending'),
+          paymentStatus:
+            allocatedRec >= allocatedInv && allocatedInv > 0
+              ? 'Received'
+              : allocatedRec > 0
+              ? 'Part Received'
+              : 'Pending',
           utrReference: data.utrReference || job.utrReference,
           currentStatus: nextStatus,
           remarks: data.remarks ? `${job.remarks ? job.remarks + ' | ' : ''}${data.remarks}` : job.remarks,
           updatedOn: 'Invoice Raised',
         };
 
-        const { balanceAmount, finalStatus } = calculateJobDerivedFields(merged);
-        return { ...merged, balanceAmount, finalStatus };
+        const derived = calculateJobDerivedFields(merged);
+        return { ...merged, ...derived };
       })
     );
   };
@@ -460,9 +523,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (job.masterId !== data.masterId) return job;
 
         const prevRec = job.receivedAmount || 0;
-        const newRec = prevRec + data.amountReceived;
+        const newRec = Math.round((prevRec + data.amountReceived) * 100) / 100;
         const inv = job.invoiceAmount || 0;
-        const bal = Math.max(0, inv - newRec);
+        const bal = Math.max(0, Math.round((inv - newRec) * 100) / 100);
 
         let nextStatus: PipelineStatus = job.currentStatus;
         if (bal === 0 && inv > 0) {
@@ -483,8 +546,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           updatedOn: 'Payment Recorded',
         };
 
-        const { balanceAmount, finalStatus } = calculateJobDerivedFields(merged);
-        return { ...merged, balanceAmount, finalStatus };
+        const derived = calculateJobDerivedFields(merged);
+        return { ...merged, ...derived };
       })
     );
   };
@@ -493,12 +556,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const clearAllData = () => {
     setJobs([]);
     setCustomers([]);
+    localStorage.setItem(BLANK_MODE_KEY, 'true');
     localStorage.removeItem(JOBS_STORAGE_KEY);
     localStorage.removeItem(CUSTOMERS_STORAGE_KEY);
   };
 
   // Reset to initial clean state with 3 demo records
   const resetToDemoData = () => {
+    localStorage.removeItem(BLANK_MODE_KEY);
     setJobs(INITIAL_JOBS);
     setCustomers(INITIAL_CUSTOMERS);
     setIsProductionMode(false);
