@@ -133,9 +133,9 @@ export function calculateJobDerivedFields(job: Partial<JobRecord>): {
       ? Number(job.basicAmount)
       : job.approvedAmount && job.approvedAmount > 0
       ? Number(job.approvedAmount)
-      : boqSubtotal > 0
-      ? boqSubtotal
-      : Number(job.quotationAmount) || 0;
+      : job.invoiceNo
+      ? boqSubtotal || Number(job.quotationAmount) || 0
+      : 0;
 
   const gstAmount = Math.round(basicAmount * 0.18 * 100) / 100;
   const inv = Number(job.invoiceAmount) || 0;
@@ -303,15 +303,15 @@ export const INITIAL_JOBS: JobRecord[] = [
     wcrStatus: 'No',
     wcrDate: '',
     billingMonth: '2026-11-01',
-    basicAmount: 64598,
-    gstAmount: 11627.64,
+    basicAmount: 0,
+    gstAmount: 0,
     invoiceNo: '',
     invoiceDate: '',
     invoiceAmount: 0,
     billStatus: 'Pending',
     actualExpense: 0,
-    netProfit: 64598,
-    renoPercent: 100,
+    netProfit: 0,
+    renoPercent: 0,
     advanceAmount: 0,
     receivedAmount: 0,
     paymentDate: '',

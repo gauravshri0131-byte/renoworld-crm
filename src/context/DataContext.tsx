@@ -21,9 +21,9 @@ import {
   calculateJobDerivedFields,
 } from '../data/mockData';
 
-const JOBS_STORAGE_KEY = 'renoworld_crm_jobs_v4';
-const CUSTOMERS_STORAGE_KEY = 'renoworld_crm_customers_v4';
-const BLANK_MODE_KEY = 'renoworld_crm_blank_mode_v4';
+const JOBS_STORAGE_KEY = 'renoworld_crm_jobs_v5';
+const CUSTOMERS_STORAGE_KEY = 'renoworld_crm_customers_v5';
+const BLANK_MODE_KEY = 'renoworld_crm_blank_mode_v5';
 
 interface DataContextType {
   jobs: JobRecord[];

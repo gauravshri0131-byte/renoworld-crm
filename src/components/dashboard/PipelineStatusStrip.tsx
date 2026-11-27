@@ -46,6 +46,8 @@ export const PipelineStatusStrip: React.FC<PipelineStatusStripProps> = ({
     }
   };
 
+  const totalJobsCount = stages.reduce((sum, s) => sum + s.count, 0);
+
   return (
     <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-subtle">
       <div className="flex items-center justify-between mb-3">
@@ -54,7 +56,7 @@ export const PipelineStatusStrip: React.FC<PipelineStatusStripProps> = ({
             12-Stage Operational Pipeline Breakdown
           </span>
           <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-mono font-medium">
-            148 Total Jobs
+            {totalJobsCount} Total Jobs
           </span>
         </div>
         {selectedStage && (
