@@ -60,19 +60,19 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
       }
     >
       {/* Title & Company Header */}
-      <div className="border-b-2 border-slate-900 pb-3 mb-3.5 print-avoid-break">
-        <div className="text-center mb-2">
+      <div className="border-b-2 border-slate-900 pb-3 print:pb-2 mb-3.5 print:mb-2 print-avoid-break">
+        <div className="text-center mb-2 print:mb-1">
           <p className="text-[11px] font-bold tracking-[0.25em] text-slate-500 uppercase">
             QUOTATION
           </p>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight mt-0.5">
+          <h1 className="text-xl sm:text-2xl print:text-xl font-extrabold text-[#0F172A] tracking-tight mt-0.5">
             {RENOWORLD_COMPANY.name}
           </h1>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-12 print:grid-cols-12 gap-4 items-start text-xs pt-1.5">
+        <div className="grid grid-cols-1 sm:grid-cols-12 print:grid-cols-12 gap-4 print:gap-3 items-start text-xs print:text-[11px] pt-1.5 print:pt-0.5">
           {/* Left: Company Contact */}
-          <div className="sm:col-span-7 print:col-span-7 space-y-1 text-slate-700 leading-relaxed">
+          <div className="sm:col-span-7 print:col-span-7 space-y-1 print:space-y-0.5 text-slate-700 leading-relaxed print:leading-snug">
             <p>
               <span className="font-semibold text-slate-900">Address:</span>{' '}
               {RENOWORLD_COMPANY.address}
@@ -114,15 +114,15 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
       </div>
 
       {/* CUSTOMER INFO */}
-      <div className="mb-3 border border-slate-300 rounded-lg overflow-hidden text-xs print-avoid-break">
-        <div className="bg-[#0F172A] text-white print:bg-slate-100 print:text-slate-900 print:border-b print:border-slate-300 px-3 py-1 font-bold uppercase tracking-wider text-[10px]">
+      <div className="mb-3 print:mb-2 border border-slate-300 rounded-lg overflow-hidden text-xs print:text-[11px] print-avoid-break">
+        <div className="bg-[#0F172A] text-white print:bg-slate-100 print:text-slate-900 print:border-b print:border-slate-300 px-3 py-1 print:py-0.5 font-bold uppercase tracking-wider text-[10px]">
           CUSTOMER INFO
         </div>
-        <div className="p-2.5 space-y-0.5 text-slate-800 bg-slate-50/40">
-          <p className="font-bold text-sm text-slate-900">
+        <div className="p-2.5 print:p-2 space-y-0.5 text-slate-800 bg-slate-50/40">
+          <p className="font-bold text-sm print:text-xs text-slate-900">
             {job.bankCompanyName || job.customerName}
           </p>
-          <p className="font-mono text-xs text-slate-700">
+          <p className="font-mono text-xs print:text-[11px] text-slate-700">
             <span className="font-semibold">Branch Code:-</span> {job.branchCode || 'NA'}
           </p>
           <p className="leading-snug text-slate-700">
@@ -137,33 +137,33 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
       </div>
 
       {/* DESCRIPTION OF WORK Banner */}
-      <div className="mb-3 border border-slate-300 rounded-lg overflow-hidden text-xs print-avoid-break">
-        <div className="bg-slate-100 px-3 py-1 font-bold uppercase tracking-wider text-[10px] text-slate-700 border-b border-slate-300">
+      <div className="mb-3 print:mb-2 border border-slate-300 rounded-lg overflow-hidden text-xs print:text-[11px] print-avoid-break">
+        <div className="bg-slate-100 px-3 py-1 print:py-0.5 font-bold uppercase tracking-wider text-[10px] text-slate-700 border-b border-slate-300">
           DESCRIPTION OF WORK
         </div>
-        <div className="px-3 py-1.5 font-semibold text-slate-900">
+        <div className="px-3 py-1.5 print:py-1 font-semibold text-slate-900">
           {job.workDescriptionSummary || job.requirement || job.serviceType}
         </div>
       </div>
 
       {/* BOQ LINE ITEMS TABLE */}
-      <div className="mb-3.5 overflow-x-auto print:overflow-visible">
-        <table className="w-full border-collapse border border-slate-300 text-[11px]">
+      <div className="mb-3.5 print:mb-2 overflow-x-auto print:overflow-visible">
+        <table className="w-full border-collapse border border-slate-300 text-[11px] print:text-[10px]">
           <thead>
-            <tr className="bg-[#0F172A] text-white print:bg-slate-100 print:text-slate-950 text-[10px] font-bold uppercase">
-              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 text-center w-9">S.N</th>
-              <th className="border border-slate-700 print:border-slate-300 px-2.5 py-1.5 text-left">
+            <tr className="bg-[#0F172A] text-white print:bg-slate-100 print:text-slate-950 text-[10px] print:text-[9.5px] font-bold uppercase">
+              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 print:py-1 text-center w-9">S.N</th>
+              <th className="border border-slate-700 print:border-slate-300 px-2.5 py-1.5 print:py-1 text-left">
                 Description of Work / Material
               </th>
-              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 text-center w-16">HSN Code</th>
-              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 text-center w-12">UOM</th>
-              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 text-center w-14">RC/NRC</th>
-              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 text-right w-12">QTY</th>
-              <th className="border border-slate-700 print:border-slate-300 px-2 py-1.5 text-right w-20">
+              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 print:py-1 text-center w-16">HSN Code</th>
+              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 print:py-1 text-center w-12">UOM</th>
+              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 print:py-1 text-center w-14">RC/NRC</th>
+              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 print:py-1 text-right w-12">QTY</th>
+              <th className="border border-slate-700 print:border-slate-300 px-2 py-1.5 print:py-1 text-right w-20">
                 UNIT PRICE
               </th>
-              <th className="border border-slate-700 print:border-slate-300 px-2 py-1.5 text-right w-20">Total</th>
-              <th className="border border-slate-700 print:border-slate-300 px-2 py-1.5 text-right w-22">
+              <th className="border border-slate-700 print:border-slate-300 px-2 py-1.5 print:py-1 text-right w-20">Total</th>
+              <th className="border border-slate-700 print:border-slate-300 px-2 py-1.5 print:py-1 text-right w-22">
                 GROSS Value
               </th>
             </tr>
@@ -175,31 +175,31 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
               const rowGross = Number(item.grossValue) || rowTotal;
               return (
                 <tr key={item.id || idx} className="hover:bg-slate-50">
-                  <td className="border border-slate-300 px-1.5 py-1 text-center font-mono">
+                  <td className="border border-slate-300 px-1.5 py-1 print:py-0.5 text-center font-mono">
                     {idx + 1}
                   </td>
-                  <td className="border border-slate-300 px-2.5 py-1 font-medium text-slate-900">
+                  <td className="border border-slate-300 px-2.5 py-1 print:py-0.5 font-medium text-slate-900">
                     {item.description}
                   </td>
-                  <td className="border border-slate-300 px-1.5 py-1 text-center font-mono text-slate-600">
+                  <td className="border border-slate-300 px-1.5 py-1 print:py-0.5 text-center font-mono text-slate-600">
                     {item.hsnCode || '995419'}
                   </td>
-                  <td className="border border-slate-300 px-1.5 py-1 text-center">
+                  <td className="border border-slate-300 px-1.5 py-1 print:py-0.5 text-center">
                     {item.uom || 'Nos'}
                   </td>
-                  <td className="border border-slate-300 px-1.5 py-1 text-center font-mono text-[10px]">
+                  <td className="border border-slate-300 px-1.5 py-1 print:py-0.5 text-center font-mono text-[10px] print:text-[9px]">
                     {item.rcNrc || 'NRC'}
                   </td>
-                  <td className="border border-slate-300 px-1.5 py-1 text-right font-mono tabular-nums">
+                  <td className="border border-slate-300 px-1.5 py-1 print:py-0.5 text-right font-mono tabular-nums">
                     {item.qty}
                   </td>
-                  <td className="border border-slate-300 px-2 py-1 text-right font-mono tabular-nums">
+                  <td className="border border-slate-300 px-2 py-1 print:py-0.5 text-right font-mono tabular-nums">
                     {formatNumberIN(item.unitPrice)}
                   </td>
-                  <td className="border border-slate-300 px-2 py-1 text-right font-mono tabular-nums">
+                  <td className="border border-slate-300 px-2 py-1 print:py-0.5 text-right font-mono tabular-nums">
                     {formatNumberIN(rowTotal)}
                   </td>
-                  <td className="border border-slate-300 px-2 py-1 text-right font-mono font-semibold tabular-nums">
+                  <td className="border border-slate-300 px-2 py-1 print:py-0.5 text-right font-mono font-semibold tabular-nums">
                     {formatNumberIN(rowGross)}
                   </td>
                 </tr>
@@ -210,9 +210,9 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
       </div>
 
       {/* Bank Details & Tax Summary Footer */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 print:grid-cols-12 gap-3.5 mb-3.5 print-avoid-break">
+      <div className="grid grid-cols-1 sm:grid-cols-12 print:grid-cols-12 gap-3.5 print:gap-2.5 mb-3.5 print:mb-2 print-avoid-break">
         {/* Left: Bank Details */}
-        <div className="sm:col-span-7 print:col-span-7 border border-slate-300 rounded-lg p-3 text-xs bg-slate-50/50 space-y-0.5">
+        <div className="sm:col-span-7 print:col-span-7 border border-slate-300 rounded-lg p-3 print:p-2 text-xs print:text-[10.5px] bg-slate-50/50 space-y-0.5">
           <p className="font-bold text-slate-900 uppercase tracking-wider text-[10px] mb-1">
             Bank Details:
           </p>
@@ -235,7 +235,7 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
         </div>
 
         {/* Right: Subtotal / GST / Total */}
-        <div className="sm:col-span-5 print:col-span-5 border border-slate-300 rounded-lg overflow-hidden text-xs">
+        <div className="sm:col-span-5 print:col-span-5 border border-slate-300 rounded-lg overflow-hidden text-xs print:text-[10.5px]">
           <div className="grid grid-cols-2 border-b border-slate-200 px-2.5 py-1 bg-slate-50">
             <span className="font-bold text-slate-800">SUBTOTAL (Gross Value)</span>
             <span className="text-right font-mono font-bold tabular-nums">
@@ -276,10 +276,10 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
       </div>
 
       {/* Declaration & Terms & Conditions */}
-      <div className="space-y-2 text-[10.5px] text-slate-700 border-t border-slate-200 pt-3 print-avoid-break">
-        <p className="leading-relaxed italic text-slate-600">{RENOWORLD_COMPANY.declaration}</p>
+      <div className="space-y-2 print:space-y-1 text-[10.5px] print:text-[9.5px] text-slate-700 border-t border-slate-200 pt-3 print:pt-2 print-avoid-break">
+        <p className="leading-relaxed print:leading-snug italic text-slate-600">{RENOWORLD_COMPANY.declaration}</p>
 
-        <div className="space-y-0.5">
+        <div className="space-y-0.5 print:space-y-0">
           <p className="font-bold text-slate-900 uppercase tracking-wider">
             Terms &amp; Conditions:
           </p>
@@ -291,7 +291,7 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
           <p>{terms.additionalCostsNote}</p>
         </div>
 
-        <p className="pt-2 text-center font-bold text-xs text-slate-900 tracking-wide">
+        <p className="pt-2 print:pt-1 text-center font-bold text-xs text-slate-900 tracking-wide">
           Thanks for business with us!!!
         </p>
       </div>
