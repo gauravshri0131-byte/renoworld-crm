@@ -115,7 +115,7 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
 
       {/* CUSTOMER INFO */}
       <div className="mb-3 border border-slate-300 rounded-lg overflow-hidden text-xs print-avoid-break">
-        <div className="bg-[#0F172A] text-white px-3 py-1 font-bold uppercase tracking-wider text-[10px]">
+        <div className="bg-[#0F172A] text-white print:bg-slate-100 print:text-slate-900 print:border-b print:border-slate-300 px-3 py-1 font-bold uppercase tracking-wider text-[10px]">
           CUSTOMER INFO
         </div>
         <div className="p-2.5 space-y-0.5 text-slate-800 bg-slate-50/40">
@@ -150,20 +150,20 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
       <div className="mb-3.5 overflow-x-auto print:overflow-visible">
         <table className="w-full border-collapse border border-slate-300 text-[11px]">
           <thead>
-            <tr className="bg-[#0F172A] text-white text-[10px] font-bold uppercase">
-              <th className="border border-slate-700 px-1.5 py-1.5 text-center w-9">S.N</th>
-              <th className="border border-slate-700 px-2.5 py-1.5 text-left">
+            <tr className="bg-[#0F172A] text-white print:bg-slate-100 print:text-slate-950 text-[10px] font-bold uppercase">
+              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 text-center w-9">S.N</th>
+              <th className="border border-slate-700 print:border-slate-300 px-2.5 py-1.5 text-left">
                 Description of Work / Material
               </th>
-              <th className="border border-slate-700 px-1.5 py-1.5 text-center w-16">HSN Code</th>
-              <th className="border border-slate-700 px-1.5 py-1.5 text-center w-12">UOM</th>
-              <th className="border border-slate-700 px-1.5 py-1.5 text-center w-14">RC/NRC</th>
-              <th className="border border-slate-700 px-1.5 py-1.5 text-right w-12">QTY</th>
-              <th className="border border-slate-700 px-2 py-1.5 text-right w-20">
+              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 text-center w-16">HSN Code</th>
+              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 text-center w-12">UOM</th>
+              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 text-center w-14">RC/NRC</th>
+              <th className="border border-slate-700 print:border-slate-300 px-1.5 py-1.5 text-right w-12">QTY</th>
+              <th className="border border-slate-700 print:border-slate-300 px-2 py-1.5 text-right w-20">
                 UNIT PRICE
               </th>
-              <th className="border border-slate-700 px-2 py-1.5 text-right w-20">Total</th>
-              <th className="border border-slate-700 px-2 py-1.5 text-right w-22">
+              <th className="border border-slate-700 print:border-slate-300 px-2 py-1.5 text-right w-20">Total</th>
+              <th className="border border-slate-700 print:border-slate-300 px-2 py-1.5 text-right w-22">
                 GROSS Value
               </th>
             </tr>
@@ -266,7 +266,7 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
               {totals.roundOff !== 0 ? formatNumberIN(totals.roundOff) : dashAmt}
             </span>
           </div>
-          <div className="grid grid-cols-2 px-2.5 py-1.5 bg-[#0F172A] text-white font-bold text-xs">
+          <div className="grid grid-cols-2 px-2.5 py-1.5 bg-[#0F172A] text-white print:bg-slate-100 print:text-slate-950 print:border-t-2 print:border-slate-900 font-bold text-xs">
             <span>TOTAL QUOTE AMOUNT</span>
             <span className="text-right font-mono tabular-nums">
               ₹{formatNumberIN(totals.totalQuoteAmount)}
