@@ -26,10 +26,10 @@ export const DEFAULT_QUOTATION_TERMS: QuotationTerms = {
   paymentTerms: '1. Payment Terms: [Start the work , e.g., 50% advance, 50% on completion]',
   validityDays: '2. Validity: This quotation is valid for [10] days from the date of issue.',
   deliveryTime: '3. Delivery/Completion Time: [1week after approval]',
-  warranty: '4. Warranty: [As per meterials]',
+  warranty: '4. Warranty: [As per materials]',
   taxesNote: '5. Taxes: Prices are inclusive of taxes (18%).',
   additionalCostsNote:
-    '6. Additional Costs: Any additional costs (e.g., transportation, setup,others meterials required ) will be discussed prior to service delivery.',
+    '6. Additional Costs: Any additional costs (e.g., transportation, setup, other materials required) will be discussed prior to service delivery.',
 };
 
 export const PIPELINE_STAGE_COUNTS: { stage: any; count: number }[] = [

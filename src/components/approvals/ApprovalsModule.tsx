@@ -34,7 +34,7 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
   onSelectJob,
   canManageApprovalsPo = true,
 }) => {
-  const { jobs, saveApprovalPo } = useData();
+  const { jobs, saveApprovalPo, generateNextPoNo } = useData();
   const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -61,6 +61,7 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
 
   const handleOpenModal = (targetJob?: JobRecord) => {
     const jobToApprove = targetJob || (jobs.length > 0 ? jobs[0] : null);
+    const nextAutoPo = generateNextPoNo();
     if (jobToApprove) {
       setSelectedMasterId(jobToApprove.masterId);
       setApprovalStatus(jobToApprove.approvalStatus || 'Approved');
@@ -68,7 +69,7 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
       setMailApprovalStatus(jobToApprove.mailApprovalStatus || 'Done');
       setApprovedAmount(jobToApprove.approvedAmount || jobToApprove.quotationAmount || 0);
       setApprovalDate(jobToApprove.approvalDate || new Date().toISOString().split('T')[0]);
-      setPoNo(jobToApprove.poNo || `PO-${Math.floor(10000 + Math.random() * 90000)}`);
+      setPoNo(jobToApprove.poNo || nextAutoPo);
       setPoDate(jobToApprove.poDate || new Date().toISOString().split('T')[0]);
       setPoAmount(jobToApprove.poAmount || jobToApprove.approvedAmount || jobToApprove.quotationAmount || 0);
       setPoStatus(jobToApprove.poStatus || 'Received');
@@ -78,7 +79,7 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
       setApprovalStatus('Approved');
       setApprovedAmount(0);
       setApprovalDate(new Date().toISOString().split('T')[0]);
-      setPoNo(`PO-${Math.floor(10000 + Math.random() * 90000)}`);
+      setPoNo(nextAutoPo);
       setPoDate(new Date().toISOString().split('T')[0]);
       setPoAmount(0);
       setPoStatus('Received');

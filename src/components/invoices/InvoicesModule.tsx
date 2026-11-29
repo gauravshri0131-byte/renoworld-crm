@@ -21,7 +21,7 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
   onSelectJob,
   canIssueInvoices = true,
 }) => {
-  const { jobs, createConsolidatedInvoice } = useData();
+  const { jobs, createConsolidatedInvoice, generateNextInvoiceNo } = useData();
   const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -76,21 +76,22 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
   };
 
   const handleOpenBuilder = (presetJob?: JobRecord) => {
-    const nextInvSeq = (billedJobs.length + 57).toString().padStart(3, '0');
+    const today = new Date().toISOString().split('T')[0];
+    const autoNextInv = generateNextInvoiceNo(presetJob?.invoiceDate || today);
     if (presetJob) {
       setSelectedJobIds([presetJob.masterId]);
-      const autoNum = presetJob.invoiceNo || `RWE/26-27/${nextInvSeq}`;
+      const autoNum = presetJob.invoiceNo || autoNextInv;
       setInvoiceNumber(autoNum);
       const amt = presetJob.receivedAmount || 0;
       setReceivedAmount(amt);
-      setInvoiceDate(presetJob.invoiceDate || new Date().toISOString().split('T')[0]);
+      setInvoiceDate(presetJob.invoiceDate || today);
       setUtrReference(presetJob.utrReference || '');
       setRemarks(presetJob.remarks || '');
     } else {
       setSelectedJobIds(eligibleJobs.length > 0 ? [eligibleJobs[0].masterId] : []);
-      setInvoiceNumber(`RWE/26-27/${nextInvSeq}`);
+      setInvoiceNumber(autoNextInv);
       setReceivedAmount(0);
-      setInvoiceDate(new Date().toISOString().split('T')[0]);
+      setInvoiceDate(today);
       setUtrReference('');
       setRemarks('');
     }
@@ -520,7 +521,9 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
                   className={`p-3 rounded-lg border flex items-center justify-between text-xs font-medium ${
                     balanceDue === 0
                       ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-300'
-                      : 'bg-amber-950/70 border-amber-500/50 text-amber-300'
+                      : (Number(receivedAmount) || 0) > 0
+                      ? 'bg-amber-950/70 border-amber-500/50 text-amber-300'
+                      : 'bg-rose-950/70 border-rose-500/50 text-rose-300'
                   }`}
                 >
                   <span className="font-mono">
@@ -529,10 +532,20 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
                   <span className="flex items-center gap-1.5 font-semibold text-[11px]">
                     <span
                       className={`w-2 h-2 rounded-full ${
-                        balanceDue === 0 ? 'bg-emerald-400' : 'bg-amber-400'
+                        balanceDue === 0
+                          ? 'bg-emerald-400'
+                          : (Number(receivedAmount) || 0) > 0
+                          ? 'bg-amber-400'
+                          : 'bg-rose-400'
                       }`}
                     />
-                    <span>{balanceDue === 0 ? 'Fully paid' : 'Partially paid'}</span>
+                    <span>
+                      {balanceDue === 0
+                        ? 'Fully paid'
+                        : (Number(receivedAmount) || 0) > 0
+                        ? 'Partially paid'
+                        : 'Unpaid / Due'}
+                    </span>
                   </span>
                 </div>
 

@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   FileDown,
   Lock,
+  Mail,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
@@ -28,6 +29,7 @@ import {
   export49ColTrackerExcel,
 } from '../../utils/excelEngine';
 import { NewJobModal } from './NewJobModal';
+import { EmailOutputModal } from '../outputs/EmailOutputModal';
 
 interface MasterRegisterProps {
   onSelectJob: (job: JobRecord) => void;
@@ -38,8 +40,11 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
   onSelectJob,
   canCreateJob = true,
 }) => {
-  const { jobs } = useData();
+  const { jobs, saveOutputToVault } = useData();
   const { showToast } = useToast();
+
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [emailInitialIds, setEmailInitialIds] = useState<string[]>([]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [columnGroup, setColumnGroup] = useState<MasterRegisterColumnGroup>('tracker_49');
@@ -130,8 +135,17 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => {
-              export49ColTrackerCSV(sortedJobs);
-              showToast('49-Col Tracker CSV Exported', `Exported ${sortedJobs.length} rows in exact Renoworld CSV format.`, 'success');
+              const payload = export49ColTrackerCSV(sortedJobs, true);
+              saveOutputToVault({
+                title: `49-Column Operational Tracker CSV (${sortedJobs.length} Jobs)`,
+                fileName: payload.fileName,
+                mimeType: payload.mimeType,
+                format: 'CSV',
+                category: '49-Col Tracker',
+                base64: payload.base64,
+                sizeBytes: payload.sizeBytes,
+              });
+              showToast('49-Col Tracker CSV Exported & Saved', `Exported ${sortedJobs.length} rows & saved to Vault.`, 'success');
             }}
             className="flex items-center gap-1.5 px-3 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-lg text-xs font-semibold transition cursor-pointer"
           >
@@ -141,13 +155,43 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
 
           <button
             onClick={() => {
-              export49ColTrackerExcel(sortedJobs);
-              showToast('49-Col Tracker .xlsx Exported', `Exported ${sortedJobs.length} rows to Excel.`, 'success');
+              const payload = export49ColTrackerExcel(sortedJobs, true);
+              saveOutputToVault({
+                title: `49-Column Operational Tracker (${sortedJobs.length} Jobs)`,
+                fileName: payload.fileName,
+                mimeType: payload.mimeType,
+                format: 'XLSX',
+                category: '49-Col Tracker',
+                base64: payload.base64,
+                sizeBytes: payload.sizeBytes,
+              });
+              showToast('49-Col Tracker .xlsx Exported & Saved', `Exported ${sortedJobs.length} rows & saved to Vault.`, 'success');
             }}
             className="flex items-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-semibold transition cursor-pointer"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
             <span>Export 49-Col .xlsx</span>
+          </button>
+
+          <button
+            onClick={() => {
+              const payload = export49ColTrackerExcel(sortedJobs, false);
+              const saved = saveOutputToVault({
+                title: `49-Column Operational Tracker (${sortedJobs.length} Jobs)`,
+                fileName: payload.fileName,
+                mimeType: payload.mimeType,
+                format: 'XLSX',
+                category: '49-Col Tracker',
+                base64: payload.base64,
+                sizeBytes: payload.sizeBytes,
+              });
+              setEmailInitialIds([saved.id]);
+              setEmailModalOpen(true);
+            }}
+            className="flex items-center gap-1.5 px-3 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-lg text-xs font-semibold transition cursor-pointer"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            <span>Email Tracker</span>
           </button>
 
           {canCreateJob ? (
@@ -690,6 +734,12 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
         isOpen={isNewJobModalOpen}
         onClose={() => setIsNewJobModalOpen(false)}
         onJobCreated={(newJob) => onSelectJob(newJob)}
+      />
+
+      <EmailOutputModal
+        isOpen={emailModalOpen}
+        onClose={() => setEmailModalOpen(false)}
+        initialSelectedIds={emailInitialIds}
       />
     </div>
   );

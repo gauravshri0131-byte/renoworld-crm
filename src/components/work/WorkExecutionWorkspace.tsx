@@ -290,16 +290,32 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
 
                       {/* Quick Move Button to Next Column */}
                       <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectJob(job);
-                          }}
-                          className="text-slate-400 hover:text-slate-700 flex items-center gap-1"
-                        >
-                          <ExternalLink className="w-3 h-3" />
-                          <span>360°</span>
-                        </button>
+                        <div className="flex items-center gap-3">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectJob(job);
+                            }}
+                            className="text-slate-400 hover:text-slate-700 flex items-center gap-1 cursor-pointer"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>360°</span>
+                          </button>
+
+                          {canEditWorkExecution && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenEdit(job);
+                              }}
+                              className="text-indigo-600 hover:text-indigo-800 flex items-center gap-1 font-medium cursor-pointer"
+                              title="Edit Work Execution & WCR"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                        </div>
 
                         {col.id === 'not_started' && (
                           <button

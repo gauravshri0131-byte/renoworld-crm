@@ -19,12 +19,14 @@ import { CustomerBranch } from '../../types';
 
 interface ClientsAndBranchesProps {
   canEditClients?: boolean;
+  onViewClientDocs?: (clientName: string) => void;
 }
 
 export const ClientsAndBranches: React.FC<ClientsAndBranchesProps> = ({
   canEditClients = true,
+  onViewClientDocs,
 }) => {
-  const { customers, addCustomer, updateCustomer, deleteCustomer } = useData();
+  const { customers, addCustomer, updateCustomer, deleteCustomer, generateNextCustomerId } = useData();
   const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -48,9 +50,7 @@ export const ClientsAndBranches: React.FC<ClientsAndBranchesProps> = ({
   });
 
   const handleOpenAdd = () => {
-    // Generate next customer ID if needed
-    const nextNum = customers.length + 1;
-    const autoCustId = `CUST-${nextNum.toString().padStart(4, '0')}`;
+    const autoCustId = generateNextCustomerId();
     setFormData({
       customerId: autoCustId,
       customerName: '',
@@ -235,26 +235,38 @@ export const ClientsAndBranches: React.FC<ClientsAndBranchesProps> = ({
                       )}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      {canEditClients ? (
-                        <div className="flex items-center justify-end gap-1.5">
+                      <div className="flex items-center justify-end gap-1.5">
+                        {onViewClientDocs && (
                           <button
-                            onClick={() => handleOpenEdit(c)}
-                            title="Edit branch details"
-                            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition cursor-pointer"
+                            onClick={() => onViewClientDocs(c.customerName)}
+                            title={`Auto-serve all ${c.customerName} documents grouped by State`}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-md transition cursor-pointer"
                           >
-                            <Edit2 className="w-3.5 h-3.5" />
+                            <MapPin className="w-3 h-3" />
+                            <span>Docs</span>
                           </button>
-                          <button
-                            onClick={() => handleDelete(c)}
-                            title="Delete branch"
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <Lock className="w-3.5 h-3.5 text-slate-300 ml-auto" />
-                      )}
+                        )}
+                        {canEditClients ? (
+                          <>
+                            <button
+                              onClick={() => handleOpenEdit(c)}
+                              title="Edit branch details"
+                              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition cursor-pointer"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleDelete(c)}
+                              title="Delete branch"
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        ) : (
+                          <Lock className="w-3.5 h-3.5 text-slate-300" />
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))

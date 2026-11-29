@@ -8,13 +8,13 @@ import {
   Upload,
   Trash2,
   Menu,
-  RotateCcw,
 } from 'lucide-react';
 import { JobRecord, UserProfile } from '../../types';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { exportExcelWorkbook, importExcelWorkbook } from '../../utils/excelEngine';
 import { ROLE_PERMISSIONS } from '../../utils/rbac';
+import { RW_MARK_DATA_URI } from '../../data/logoAssets';
 
 interface HeaderProps {
   title: string;
@@ -31,7 +31,7 @@ export const Header: React.FC<HeaderProps> = ({
   onSelectJob,
   onToggleMobileMenu,
 }) => {
-  const { customers, kpis, clearAllData, resetToDemoData, importData } = useData();
+  const { customers, kpis, clearAllData, importData, saveOutputToVault } = useData();
   const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -87,8 +87,17 @@ export const Header: React.FC<HeaderProps> = ({
 
   const handleExport = () => {
     try {
-      exportExcelWorkbook(jobs, customers, kpis);
-      showToast('Master Workbook Exported', 'Downloaded 12-sheet Excel workbook including Renoworld 49-Col Tracker.', 'success');
+      const payload = exportExcelWorkbook(jobs, customers, kpis, true);
+      saveOutputToVault({
+        title: `12-Sheet Master CRM Workbook (${jobs.length} Jobs)`,
+        fileName: payload.fileName,
+        mimeType: payload.mimeType,
+        format: 'XLSX',
+        category: 'Master Workbook',
+        base64: payload.base64,
+        sizeBytes: payload.sizeBytes,
+      });
+      showToast('Master Workbook Exported & Saved', 'Downloaded 12-sheet Excel workbook & saved to Vault.', 'success');
     } catch (e) {
       showToast('Export Failed', 'An error occurred during Excel generation.', 'error');
     }
@@ -140,25 +149,25 @@ export const Header: React.FC<HeaderProps> = ({
       />
 
       {/* Page Title & Mobile Menu Trigger */}
-      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
         {onToggleMobileMenu && (
           <button
             onClick={onToggleMobileMenu}
-            className="md:hidden p-1.5 -ml-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+            className="md:hidden p-1.5 -ml-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition cursor-pointer shrink-0"
             title="Open Navigation Menu"
           >
             <Menu className="w-5 h-5" />
           </button>
         )}
-        <h1 className="text-sm sm:text-lg font-bold text-slate-900 tracking-tight truncate">
+        <h1 className="text-xs sm:text-lg font-bold text-slate-900 tracking-tight truncate">
           {title}
         </h1>
       </div>
 
       {/* Center/Right: Global Search & Actions */}
-      <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {/* Global Master ID Search Bar */}
-        <div ref={searchContainerRef} className="relative w-36 sm:w-64 md:w-80 lg:w-96">
+        <div ref={searchContainerRef} className="relative w-28 sm:w-64 md:w-80 lg:w-96">
           <div className="relative flex items-center">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
             <input
@@ -263,33 +272,16 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         )}
 
-        {/* Clean Slate vs Reset Action */}
-        {permissions.canResetData && (
+        {/* Clear Workspace Action (only shown when records exist) */}
+        {permissions.canResetData && (jobs.length > 0 || customers.length > 0) && (
           <div className="hidden lg:flex items-center gap-1.5 pl-1 border-l border-slate-200">
-            {jobs.length > 0 ? (
-              <button
-                onClick={handleClearAll}
-                title="Clear all jobs and customer records"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer border shadow-2xs bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-                <span>Clear to Blank</span>
-              </button>
-            ) : null}
             <button
-              onClick={() => {
-                resetToDemoData();
-                showToast(
-                  '3 Demo Records Restored',
-                  'Loaded 3 comprehensive demo records across all 9 modules.',
-                  'success'
-                );
-              }}
-              title="Restore 3 clean demo records"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer border shadow-2xs bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+              onClick={handleClearAll}
+              title="Clear all jobs and customer records"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer border shadow-2xs bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-              <span>{jobs.length === 3 ? '3 Demo Records' : 'Load 3 Demo Records'}</span>
+              <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+              <span>Clear Data</span>
             </button>
           </div>
         )}
@@ -304,13 +296,17 @@ export const Header: React.FC<HeaderProps> = ({
           <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" />
         </button>
 
-        {/* User Avatar Circle */}
-        <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+        {/* Top-Right Brand Logo (Clean, no black REN badge) */}
+        <div className="flex items-center pl-2 border-l border-slate-200">
           <div
-            title={`${currentUser.name} (${currentUser.roleTitle})`}
-            className="w-8 h-8 rounded-full bg-[#0F172A] text-white flex items-center justify-center font-mono font-bold text-xs tracking-wider cursor-pointer shadow-2xs hover:opacity-90 transition"
+            title={`${currentUser.name} (${currentUser.roleTitle}) — Renoworld Enterprises`}
+            className="flex items-center justify-center px-2 py-1 rounded-lg bg-slate-50 border border-slate-200/80 shadow-2xs"
           >
-            {currentUser.avatarText}
+            <img
+              src={RW_MARK_DATA_URI}
+              alt="Renoworld Enterprises Logo"
+              className="h-6 w-auto object-contain"
+            />
           </div>
         </div>
       </div>

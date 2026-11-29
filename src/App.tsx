@@ -12,6 +12,8 @@ import { WorkExecutionWorkspace } from './components/work/WorkExecutionWorkspace
 import { InvoicesModule } from './components/invoices/InvoicesModule';
 import { PaymentsModule } from './components/payments/PaymentsModule';
 import { ClientsAndBranches } from './components/clients/ClientsAndBranches';
+import { SavedOutputsModule } from './components/outputs/SavedOutputsModule';
+import { ClientDocsExplorer } from './components/outputs/ClientDocsExplorer';
 import { MasterIdInspectorDrawer } from './components/drawer/MasterIdInspectorDrawer';
 import { UserRole, JobRecord } from './types';
 import { DEMO_USERS } from './data/mockData';
@@ -27,6 +29,7 @@ const AppContent: React.FC = () => {
 
   // Navigation State
   const [activeNav, setActiveNav] = useState('dashboard');
+  const [clientDocsSearchQuery, setClientDocsSearchQuery] = useState('');
 
   // 360° Drawer State
   const [selectedJob, setSelectedJob] = useState<JobRecord | null>(null);
@@ -73,6 +76,8 @@ const AppContent: React.FC = () => {
     invoices: 'Tax Invoices & Consolidated Billing',
     payments: 'Payments, Collections & UTR Ledger',
     clients: 'Customer & Branch Master Directory',
+    outputs: 'Saved Outputs Vault & Email Composer',
+    client_docs: 'Client Documents Auto-Finder (Grouped by State)',
   };
 
   const isNavAllowed = permissions.allowedNavs.includes(activeNav);
@@ -175,6 +180,17 @@ const AppContent: React.FC = () => {
             {activeNav === 'clients' && (
               <ClientsAndBranches
                 canEditClients={currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'OPS_MANAGER'}
+                onViewClientDocs={(clientName) => {
+                  setClientDocsSearchQuery(clientName);
+                  setActiveNav('client_docs');
+                }}
+              />
+            )}
+            {activeNav === 'outputs' && <SavedOutputsModule />}
+            {activeNav === 'client_docs' && (
+              <ClientDocsExplorer
+                initialClientQuery={clientDocsSearchQuery}
+                onSelectJob={handleSelectJob}
               />
             )}
           </>

@@ -8,3 +8,6 @@ cloudflared.exe
 .DS_Store
 
 .vercel
+.env*
+
+hehe,,.pdf

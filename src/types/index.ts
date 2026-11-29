@@ -196,6 +196,8 @@ export interface JobRecord {
   completionDate?: string;
   // Col 26: WCR Status
   wcrStatus?: WcrStatus;
+  wcrRemarks?: string;
+  wcrAuthorizedSignatory?: string;
   // Col 27: Invoice No.
   invoiceNo?: string;
   // Col 28: Invoice Date
@@ -281,4 +283,28 @@ export interface DashboardKpis {
   invoiceValue: number;
   receivedValue: number;
   outstandingBalance: number;
+}
+
+export type SavedOutputFormat = 'PDF' | 'XLSX' | 'CSV';
+export type SavedOutputCategory =
+  | 'Quotation'
+  | 'WCR Certificate'
+  | '49-Col Tracker'
+  | 'Combined Bundle'
+  | 'Master Workbook';
+
+export interface SavedOutputRecord {
+  id: string;
+  title: string;
+  fileName: string;
+  mimeType: string;
+  format: SavedOutputFormat;
+  category: SavedOutputCategory;
+  masterId?: string;
+  quotationNo?: string;
+  clientName?: string;
+  recipientEmail?: string;
+  createdAt: string;
+  sizeBytes: number;
+  contentBase64: string;
 }

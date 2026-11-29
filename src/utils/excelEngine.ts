@@ -23,6 +23,7 @@ import {
   calculateQuotationBoqTotals,
   calculateJobDerivedFields,
 } from '../data/mockData';
+import { GeneratedFilePayload, downloadBase64File } from './pdfEngine';
 
 // ---------------------------------------------------------------------------
 // 1. EXACT OFFICIAL RENOWORLD QUOTATION BUILDER (AOA / CSV / XLSX)
@@ -148,7 +149,10 @@ export function buildOfficialQuotationRows(job: JobRecord): any[][] {
   return rows;
 }
 
-export function exportOfficialQuotationExcel(job: JobRecord) {
+export function exportOfficialQuotationExcel(
+  job: JobRecord,
+  shouldDownload = true
+): GeneratedFilePayload {
   const rows = buildOfficialQuotationRows(job);
   const ws = XLSX.utils.aoa_to_sheet(rows);
 
@@ -188,14 +192,104 @@ export function exportOfficialQuotationExcel(job: JobRecord) {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'QUOTATION');
   const safeName = (job.quotationNo || job.masterId).replace(/[/\\:*?"<>|]/g, '-');
-  XLSX.writeFile(wb, `Quotation_${safeName}.xlsx`);
+  return emitXlsxPayload(wb, `Quotation_${safeName}.xlsx`, shouldDownload);
 }
 
-export function exportOfficialQuotationCSV(job: JobRecord) {
+export function exportOfficialQuotationCSV(
+  job: JobRecord,
+  shouldDownload = true
+): GeneratedFilePayload {
   const rows = buildOfficialQuotationRows(job);
   const csv = rowsToCsv(rows);
   const safeName = (job.quotationNo || job.masterId).replace(/[/\\:*?"<>|]/g, '-');
-  triggerFileDownload(csv, `Quotation_${safeName}.csv`, 'text/csv;charset=utf-8;');
+  return emitCsvPayload(csv, `Quotation_${safeName}.csv`, shouldDownload);
+}
+
+// ---------------------------------------------------------------------------
+// 1B. CSB WCR (R&M Work Completion Certificate) EXACT CSV / XLSX BUILDER
+//     Matches the 5-column CSB WCR layout populated from Quotation BOQ items
+// ---------------------------------------------------------------------------
+export function buildWcrRows(job: JobRecord): any[][] {
+  const branchAddr =
+    job.branchAddress ||
+    `${job.bankCompanyName || job.customerName} - ${job.branchName}, ${job.cityState || ''}`;
+  const wcrDate = job.wcrDate || job.completionDate || job.quotationDate || job.date || '';
+  const branchCode = job.branchCode || 'NA';
+  const techName = job.partnerName || job.technicianName || '';
+  const wcrRemarks = job.wcrRemarks || job.remarks || '';
+  const authSignatory = job.wcrAuthorizedSignatory || '';
+
+  const items: QuotationLineItem[] =
+    job.quotationItems && job.quotationItems.length > 0
+      ? job.quotationItems
+      : [
+          {
+            id: 'wcr-default',
+            sn: 1,
+            description: job.workDescriptionSummary || job.requirement || job.serviceType || '',
+            hsnCode: '995419',
+            uom: 'Nos',
+            rcNrc: 'NRC',
+            qty: 1,
+            unitPrice: 0,
+            total: 0,
+            grossValue: 0,
+          },
+        ];
+
+  const itemSlots = Math.max(15, items.length);
+  const itemRows: any[][] = [];
+  for (let i = 0; i < itemSlots; i++) {
+    const it = items[i];
+    if (it) {
+      itemRows.push([i + 1, it.description || '', '', it.uom || 'Nos', Number(it.qty) || '']);
+    } else {
+      itemRows.push(['', '', '', '', '']);
+    }
+  }
+
+  return [
+    ['', '', '', '', ''],
+    ['R&M Work Completion Certificate (WCR)', '', '', '', ''],
+    ['.', '', '', '', ''],
+    [`Branch Address -${branchAddr}`, '', '', 'Date DD/MM/YYYY: -', ''],
+    [`Branch Code.-${branchCode}`, '', '', wcrDate, ''],
+    ['', '', '', '', ''],
+    ['S.N', 'Items', '', 'OUM', 'Quantity'],
+    ...itemRows,
+    [`Remarks---${wcrRemarks ? ' ' + wcrRemarks : ''}`, '', '', '', ''],
+    ['Sign & Seal Authorized Signatory', '', `Technician Name-${techName ? ' ' + techName : ''}`, '', ''],
+    [`Name Of Authorized signatory${authSignatory ? `: ${authSignatory}` : ''}`, '', '', '', ''],
+  ];
+}
+
+export function exportWcrExcel(
+  job: JobRecord,
+  shouldDownload = true
+): GeneratedFilePayload {
+  const rows = buildWcrRows(job);
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 8 },
+    { wch: 36 },
+    { wch: 20 },
+    { wch: 18 },
+    { wch: 14 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'WCR Certificate');
+  const safeName = (job.quotationNo || job.masterId).replace(/[/\\:*?"<>|]/g, '-');
+  return emitXlsxPayload(wb, `WCR_${safeName}.xlsx`, shouldDownload);
+}
+
+export function exportWcrCSV(
+  job: JobRecord,
+  shouldDownload = true
+): GeneratedFilePayload {
+  const rows = buildWcrRows(job);
+  const csv = rowsToCsv(rows);
+  const safeName = (job.quotationNo || job.masterId).replace(/[/\\:*?"<>|]/g, '-');
+  return emitCsvPayload(csv, `WCR_${safeName}.csv`, shouldDownload);
 }
 
 // ---------------------------------------------------------------------------
@@ -330,31 +424,41 @@ function mapJobTo49ColRow(j: JobRecord, index: number): any[] {
   ];
 }
 
-export function export49ColTrackerCSV(jobs: JobRecord[]) {
+export function export49ColTrackerCSV(
+  jobs: JobRecord[],
+  shouldDownload = true
+): GeneratedFilePayload {
   const rows = [TRACKER_49_HEADERS, ...jobs.map((j, idx) => mapJobTo49ColRow(j, idx))];
   const csv = rowsToCsv(rows);
   const dateStr = new Date().toISOString().split('T')[0];
-  triggerFileDownload(csv, `Renoworld_49Col_Operational_Tracker_${dateStr}.csv`, 'text/csv;charset=utf-8;');
+  return emitCsvPayload(csv, `Renoworld_49Col_Operational_Tracker_${dateStr}.csv`, shouldDownload);
 }
 
-export function export49ColTrackerExcel(jobs: JobRecord[]) {
+export function export49ColTrackerExcel(
+  jobs: JobRecord[],
+  shouldDownload = true
+): GeneratedFilePayload {
   const rows = [TRACKER_49_HEADERS, ...jobs.map((j, idx) => mapJobTo49ColRow(j, idx))];
   const ws = XLSX.utils.aoa_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Renoworld Tracker');
   const dateStr = new Date().toISOString().split('T')[0];
-  XLSX.writeFile(wb, `Renoworld_49Col_Operational_Tracker_${dateStr}.xlsx`);
+  return emitXlsxPayload(wb, `Renoworld_49Col_Operational_Tracker_${dateStr}.xlsx`, shouldDownload);
 }
 
 // ---------------------------------------------------------------------------
 // 3. COMBINED QUOTATION + 49-COL TRACKER EXACT EXPORT (1:1 WITH PASTE)
 // ---------------------------------------------------------------------------
-export function exportCombinedQuotationAndTrackerCSV(featuredJob: JobRecord, allJobs: JobRecord[]) {
+export function exportCombinedQuotationAndTrackerCSV(
+  featuredJob: JobRecord,
+  allJobs: JobRecord[],
+  shouldDownload = true
+): GeneratedFilePayload {
   const quoteRows = buildOfficialQuotationRows(featuredJob);
   const trackerRows = [TRACKER_49_HEADERS, ...allJobs.map((j, idx) => mapJobTo49ColRow(j, idx))];
   const combinedCsv = `${rowsToCsv(quoteRows)}\r\n${rowsToCsv(trackerRows)}`;
   const safeName = (featuredJob.quotationNo || featuredJob.masterId).replace(/[/\\:*?"<>|]/g, '-');
-  triggerFileDownload(combinedCsv, `Renoworld_${safeName}_And_Tracker.csv`, 'text/csv;charset=utf-8;');
+  return emitCsvPayload(combinedCsv, `Renoworld_${safeName}_And_Tracker.csv`, shouldDownload);
 }
 
 // ---------------------------------------------------------------------------
@@ -363,8 +467,9 @@ export function exportCombinedQuotationAndTrackerCSV(featuredJob: JobRecord, all
 export function exportExcelWorkbook(
   jobs: JobRecord[],
   customers: CustomerBranch[],
-  kpis: DashboardKpis
-) {
+  kpis: DashboardKpis,
+  shouldDownload = true
+): GeneratedFilePayload {
   const wb = XLSX.utils.book_new();
 
   // Sheet 1: Search Dashboard
@@ -762,7 +867,7 @@ export function exportExcelWorkbook(
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(tracker49Rows), '49-Col Tracker');
 
   const dateStr = new Date().toISOString().split('T')[0];
-  XLSX.writeFile(wb, `Renoworld_CRM_Master_Workbook_${dateStr}.xlsx`);
+  return emitXlsxPayload(wb, `Renoworld_CRM_Master_Workbook_${dateStr}.xlsx`, shouldDownload);
 }
 
 // ---------------------------------------------------------------------------
@@ -1082,14 +1187,37 @@ function rowsToCsv(rows: any[][]): string {
   return rows.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
 }
 
-function triggerFileDownload(content: string, filename: string, mimeType: string) {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+function emitXlsxPayload(
+  wb: XLSX.WorkBook,
+  fileName: string,
+  shouldDownload: boolean
+): GeneratedFilePayload {
+  const mimeType =
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const base64 = XLSX.write(wb, { bookType: 'xlsx', type: 'base64' }) as string;
+  const sizeBytes = Math.round((base64.length * 3) / 4);
+  if (shouldDownload) {
+    downloadBase64File(base64, fileName, mimeType);
+  }
+  return { fileName, mimeType, base64, sizeBytes };
+}
+
+function emitCsvPayload(
+  csvText: string,
+  fileName: string,
+  shouldDownload: boolean
+): GeneratedFilePayload {
+  const mimeType = 'text/csv;charset=utf-8';
+  // UTF-8 safe base64 encoding
+  const utf8Bytes = new TextEncoder().encode(csvText);
+  let binary = '';
+  for (let i = 0; i < utf8Bytes.length; i++) {
+    binary += String.fromCharCode(utf8Bytes[i]);
+  }
+  const base64 = btoa(binary);
+  const sizeBytes = utf8Bytes.length;
+  if (shouldDownload) {
+    downloadBase64File(base64, fileName, mimeType);
+  }
+  return { fileName, mimeType, base64, sizeBytes };
 }

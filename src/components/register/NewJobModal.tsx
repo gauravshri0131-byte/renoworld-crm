@@ -58,14 +58,23 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
   const [invoiceAmount, setInvoiceAmount] = useState<number>(0);
   const [receivedAmount, setReceivedAmount] = useState<number>(0);
 
-  // Auto-generate Master ID whenever jobDate changes (Rule 1)
+  // Auto-generate Master ID cleanly whenever modal opens or jobDate/jobs updates (Rule 1)
   useEffect(() => {
+    if (!isOpen) return;
     const nextId = generateNextMasterId(jobDate);
     setGeneratedMasterId(nextId);
-  }, [jobDate, generateNextMasterId]);
+  }, [isOpen, jobDate, generateNextMasterId]);
 
-  // Set default customer on open if available
+  // Reset transactional fields when opening modal freshly & prefill customer defaults if empty
   useEffect(() => {
+    if (!isOpen) return;
+    setRequirement('');
+    setQuotationNo('');
+    setQuotationAmount(0);
+    setPoNo('');
+    setPoAmount(0);
+    setInvoiceAmount(0);
+    setReceivedAmount(0);
     if (customers.length > 0 && !selectedCustomerBranchKey) {
       const first = customers[0];
       const key = `${first.customerId}__${first.branchCode}`;
@@ -82,7 +91,7 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
       setSiteContactPerson(first.siteContactPerson || first.clientSpoc);
       setSiteContactNumber(first.siteContactNumber || first.contactPhone);
     }
-  }, [customers, selectedCustomerBranchKey]);
+  }, [isOpen, customers, selectedCustomerBranchKey]);
 
   // Auto-populate branch details when customer is selected (Rule 2 XLOOKUP logic)
   const handleCustomerChange = (key: string) => {
@@ -423,8 +432,8 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
                   type="text"
                   value={clientSpoc}
                   onChange={(e) => setClientSpoc(e.target.value)}
+                  placeholder="e.g. Mr. Aditya"
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                  required
                 />
               </div>
 
@@ -436,8 +445,8 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
                   type="text"
                   value={contactPhone}
                   onChange={(e) => setContactPhone(e.target.value)}
+                  placeholder="e.g. 9811022341"
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                  required
                 />
               </div>
             </div>
@@ -488,7 +497,6 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
                   onChange={(e) => setAssignedTo(e.target.value)}
                   placeholder="e.g. Amit Sharma"
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                  required
                 />
               </div>
 

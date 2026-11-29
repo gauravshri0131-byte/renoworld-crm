@@ -11,6 +11,9 @@ import {
   Send,
   Lock,
   Printer,
+  Eye,
+  Mail,
+  ClipboardCheck,
   FileSpreadsheet,
   FileDown,
   Trash2,
@@ -38,7 +41,11 @@ import {
   exportOfficialQuotationExcel,
   exportOfficialQuotationCSV,
 } from '../../utils/excelEngine';
-import { QuotationPreviewModal } from './QuotationPreviewModal';
+import {
+  generateOfficialQuotationPDFPayload,
+} from '../../utils/pdfEngine';
+import { QuotationPreviewModal, PreviewDocumentMode } from './QuotationPreviewModal';
+import { EmailOutputModal } from '../outputs/EmailOutputModal';
 
 interface QuotationsModuleProps {
   onSelectJob: (job: JobRecord) => void;
@@ -62,14 +69,19 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
   onSelectJob,
   canManageQuotations = true,
 }) => {
-  const { jobs, saveQuotation } = useData();
+  const { jobs, addJob, saveQuotation, saveOutputToVault, generateNextQuotationNo, generateNextMasterId } = useData();
   const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [previewJob, setPreviewJob] = useState<JobRecord | null>(null);
+  const [previewInitialMode, setPreviewInitialMode] = useState<PreviewDocumentMode>('quotation');
+  const [emailJob, setEmailJob] = useState<JobRecord | null>(null);
+  const [emailInitialIds, setEmailInitialIds] = useState<string[]>([]);
   const [selectedMasterId, setSelectedMasterId] = useState('');
+  const [newClientName, setNewClientName] = useState('');
+  const [newBranchName, setNewBranchName] = useState('');
 
   // Form State
   const [quotationNo, setQuotationNo] = useState('');
@@ -87,6 +99,11 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
   const [terms, setTerms] = useState<QuotationTerms>(DEFAULT_QUOTATION_TERMS);
   const [showTermsEditor, setShowTermsEditor] = useState(false);
   const [remarks, setRemarks] = useState('');
+  // CSB WCR Certificate fields auto-synced with Quotation BOQ
+  const [wcrDate, setWcrDate] = useState(new Date().toISOString().split('T')[0]);
+  const [wcrTechnicianName, setWcrTechnicianName] = useState('');
+  const [wcrAuthorizedSignatory, setWcrAuthorizedSignatory] = useState('');
+  const [wcrRemarks, setWcrRemarks] = useState('');
 
   // Jobs that have a quotation or are active in the pipeline
   const quotedJobs = jobs.filter(
@@ -109,10 +126,11 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
 
   const hydrateFromJob = (jobToQuote: JobRecord) => {
     setSelectedMasterId(jobToQuote.masterId);
-    const nextNum = jobs.length + 88;
-    const autoQuoteNo = jobToQuote.quotationNo || `RW/QTN/26-27/${nextNum.toString().padStart(3, '0')}`;
+    const today = new Date().toISOString().split('T')[0];
+    const qDate = jobToQuote.quotationDate || today;
+    const autoQuoteNo = jobToQuote.quotationNo || generateNextQuotationNo(qDate);
     setQuotationNo(autoQuoteNo);
-    setQuotationDate(jobToQuote.quotationDate || new Date().toISOString().split('T')[0]);
+    setQuotationDate(qDate);
     setCustomerId(jobToQuote.customerId || 'NA');
     setWorkGivenBy(jobToQuote.workGivenBy || jobToQuote.clientSpoc || '');
     setBranchAddress(jobToQuote.branchAddress || `${jobToQuote.branchName}, ${jobToQuote.cityState}`);
@@ -127,6 +145,10 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
     setRoundOff(jobToQuote.roundOff || 0);
     setTerms(jobToQuote.quotationTerms || DEFAULT_QUOTATION_TERMS);
     setRemarks(jobToQuote.remarks || '');
+    setWcrDate(jobToQuote.wcrDate || qDate);
+    setWcrTechnicianName(jobToQuote.partnerName || jobToQuote.technicianName || '');
+    setWcrAuthorizedSignatory(jobToQuote.wcrAuthorizedSignatory || '');
+    setWcrRemarks(jobToQuote.wcrRemarks || '');
 
     if (jobToQuote.quotationItems && jobToQuote.quotationItems.length > 0) {
       setBoqItems(jobToQuote.quotationItems.map((it) => ({ ...it })));
@@ -157,9 +179,12 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
     if (jobToQuote) {
       hydrateFromJob(jobToQuote);
     } else {
-      setSelectedMasterId('');
-      setQuotationNo('RW/QTN/26-27/089');
-      setQuotationDate(new Date().toISOString().split('T')[0]);
+      const today = new Date().toISOString().split('T')[0];
+      setSelectedMasterId('__NEW__');
+      setNewClientName('');
+      setNewBranchName('');
+      setQuotationNo(generateNextQuotationNo(today));
+      setQuotationDate(today);
       setCustomerId('NA');
       setWorkGivenBy('');
       setBranchAddress('');
@@ -172,6 +197,10 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
       setBoqItems([createEmptyLineItem(1)]);
       setTerms(DEFAULT_QUOTATION_TERMS);
       setRemarks('');
+      setWcrDate(today);
+      setWcrTechnicianName('');
+      setWcrAuthorizedSignatory('');
+      setWcrRemarks('');
     }
     setShowTermsEditor(false);
     setIsModalOpen(true);
@@ -221,8 +250,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
 
   const boqTotals = calculateQuotationBoqTotals(boqItems, gstType, roundOff);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveQuoteAndOptionallyPreview = (openPreviewMode?: PreviewDocumentMode) => {
     if (!selectedMasterId) {
       showToast('Master ID Required', 'Please select a Master ID for this quotation.', 'error');
       return;
@@ -237,32 +265,127 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
         ? boqTotals.subtotal
         : Number(quotedAmount) || 0;
 
-    saveQuotation({
-      masterId: selectedMasterId,
-      quotationNo,
-      quotationDate,
-      quotationAmount: finalBasicAmount,
-      quotationStatus,
-      validity,
-      customerId,
-      workGivenBy,
-      branchAddress,
-      workDescriptionSummary: workSummary,
-      description: workSummary,
-      quotationItems: cleanItems,
-      gstType,
-      roundOff: Number(roundOff) || 0,
-      quotationTerms: terms,
-      remarks,
-    });
+    let finalJobForPreview: JobRecord | undefined;
+    let effectiveMasterId = selectedMasterId;
+
+    if (selectedMasterId === '__NEW__') {
+      if (!newClientName.trim() || !newBranchName.trim()) {
+        showToast(
+          'Client & Branch Required',
+          'Please enter Client / Bank Name and Branch Name to create the new Quotation & Master ID.',
+          'error'
+        );
+        return;
+      }
+
+      const createdJob = addJob({
+        date: quotationDate,
+        callReceivedDate: quotationDate,
+        customerId: customerId || 'NA',
+        clientName: 'Direct',
+        bankCompanyName: newClientName.trim(),
+        customerName: newClientName.trim(),
+        branchName: newBranchName.trim(),
+        branchCode: 'NA',
+        branchAddress: branchAddress || newBranchName.trim(),
+        cityState: newBranchName.trim(),
+        serviceType: 'Repair & Maintenance',
+        requirement: workSummary || 'Quotation & R&M Services',
+        workDescriptionSummary: workSummary || 'Quotation & R&M Services',
+        priority: 'Medium',
+        assignedTo: wcrTechnicianName || 'Operations',
+        clientSpoc: workGivenBy || 'Branch Manager',
+        workGivenBy: workGivenBy || 'Branch Manager',
+        contactPhone: '',
+        currentStatus: quotationStatus === 'Accepted' ? 'Approved' : 'Quotation Sent',
+        quotationNo,
+        quotationDate,
+        quotationAmount: finalBasicAmount,
+        quotationStatus,
+        quotationValidity: validity,
+        quotationItems: cleanItems,
+        gstType,
+        roundOff: Number(roundOff) || 0,
+        quotationTerms: terms,
+        wcrDate,
+        technicianName: wcrTechnicianName,
+        partnerName: wcrTechnicianName,
+        wcrRemarks,
+        wcrAuthorizedSignatory,
+        remarks,
+      });
+
+      effectiveMasterId = createdJob.masterId;
+      finalJobForPreview = createdJob;
+    } else {
+      saveQuotation({
+        masterId: selectedMasterId,
+        quotationNo,
+        quotationDate,
+        quotationAmount: finalBasicAmount,
+        quotationStatus,
+        validity,
+        customerId,
+        workGivenBy,
+        branchAddress,
+        workDescriptionSummary: workSummary,
+        description: workSummary,
+        quotationItems: cleanItems,
+        gstType,
+        roundOff: Number(roundOff) || 0,
+        quotationTerms: terms,
+        wcrDate,
+        technicianName: wcrTechnicianName,
+        wcrRemarks,
+        wcrAuthorizedSignatory,
+        remarks,
+      });
+
+      const targetJob = jobs.find((j) => j.masterId === selectedMasterId);
+      if (targetJob) {
+        finalJobForPreview = {
+          ...targetJob,
+          quotationNo,
+          quotationDate,
+          quotationAmount: finalBasicAmount,
+          quotationStatus,
+          quotationValidity: validity,
+          customerId,
+          workGivenBy,
+          branchAddress,
+          workDescriptionSummary: workSummary,
+          requirement: workSummary || targetJob.requirement,
+          quotationItems: cleanItems,
+          gstType,
+          roundOff: Number(roundOff) || 0,
+          quotationTerms: terms,
+          wcrDate,
+          technicianName: wcrTechnicianName,
+          partnerName: wcrTechnicianName || targetJob.partnerName,
+          wcrRemarks,
+          wcrAuthorizedSignatory,
+          remarks,
+        };
+      }
+    }
 
     showToast(
-      'Official Quotation & BOQ Saved',
-      `${quotationNo} (${cleanItems.length} items, Subtotal ${formatINR(finalBasicAmount)}) synced to ${selectedMasterId}.`,
+      'Official Quotation & CSB WCR Saved',
+      `${quotationNo} (${cleanItems.length} items, Subtotal ${formatINR(finalBasicAmount)}) + WCR synced to ${effectiveMasterId}.`,
       'success'
     );
 
     setIsModalOpen(false);
+
+    if (openPreviewMode && finalJobForPreview) {
+      setPreviewInitialMode(openPreviewMode);
+      setPreviewJob(finalJobForPreview);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    saveQuoteAndOptionallyPreview();
   };
 
   const filteredJobs = quotedJobs.filter((j) => {
@@ -493,16 +616,59 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                       <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1">
                           <button
-                            onClick={() => setPreviewJob(j)}
-                            className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-md transition cursor-pointer"
-                            title="Preview & Print Official Quotation PDF"
+                            onClick={() => {
+                              setPreviewInitialMode('quotation');
+                              setPreviewJob(j);
+                            }}
+                            className="p-1.5 text-slate-800 hover:bg-slate-100 rounded-md transition cursor-pointer"
+                            title="Print Preview (Quotation & WCR)"
                           >
                             <Printer className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => {
-                              exportOfficialQuotationExcel(j);
-                              showToast('Quotation .xlsx Downloaded', `Exported ${j.quotationNo || j.masterId} BOQ workbook.`, 'success');
+                              setPreviewInitialMode('wcr');
+                              setPreviewJob(j);
+                            }}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-1 text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-md text-[10px] font-bold transition cursor-pointer"
+                            title="Preview & Print CSB R&M WCR Certificate"
+                          >
+                            <ClipboardCheck className="w-3 h-3" />
+                            <span>WCR</span>
+                          </button>
+                          <button
+                            onClick={() => {
+                              setPreviewInitialMode('both');
+                              setPreviewJob(j);
+                            }}
+                            className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-md transition cursor-pointer"
+                            title="Preview Both Quotation + WCR"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => {
+                              const payload = exportOfficialQuotationExcel(j, true);
+                              saveOutputToVault({
+                                title: `Quotation Excel — ${j.quotationNo || j.masterId}`,
+                                fileName: payload.fileName,
+                                mimeType: payload.mimeType,
+                                format: 'XLSX',
+                                category: 'Quotation',
+                                base64: payload.base64,
+                                sizeBytes: payload.sizeBytes,
+                                masterId: j.masterId,
+                                quotationNo: j.quotationNo,
+                                clientName:
+                                  j.clientName && j.clientName !== 'Direct'
+                                    ? `${j.clientName} • ${j.bankCompanyName || j.customerName}`
+                                    : j.bankCompanyName || j.customerName,
+                              });
+                              showToast(
+                                'Quotation .xlsx Downloaded & Saved',
+                                `Exported ${payload.fileName} and saved to Vault.`,
+                                'success'
+                              );
                             }}
                             className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-md transition cursor-pointer"
                             title="Download Quotation Excel (.xlsx)"
@@ -511,13 +677,58 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                           </button>
                           <button
                             onClick={() => {
-                              exportOfficialQuotationCSV(j);
-                              showToast('Quotation .csv Downloaded', `Exported ${j.quotationNo || j.masterId} exact CSV.`, 'success');
+                              const payload = exportOfficialQuotationCSV(j, true);
+                              saveOutputToVault({
+                                title: `Quotation CSV — ${j.quotationNo || j.masterId}`,
+                                fileName: payload.fileName,
+                                mimeType: payload.mimeType,
+                                format: 'CSV',
+                                category: 'Quotation',
+                                base64: payload.base64,
+                                sizeBytes: payload.sizeBytes,
+                                masterId: j.masterId,
+                                quotationNo: j.quotationNo,
+                                clientName:
+                                  j.clientName && j.clientName !== 'Direct'
+                                    ? `${j.clientName} • ${j.bankCompanyName || j.customerName}`
+                                    : j.bankCompanyName || j.customerName,
+                              });
+                              showToast(
+                                'Quotation .csv Downloaded & Saved',
+                                `Exported ${payload.fileName} and saved to Vault.`,
+                                'success'
+                              );
                             }}
                             className="p-1.5 text-sky-600 hover:bg-sky-50 rounded-md transition cursor-pointer"
                             title="Download Exact Quotation CSV"
                           >
                             <FileDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => {
+                              const payload = generateOfficialQuotationPDFPayload(j);
+                              const saved = saveOutputToVault({
+                                title: `Quotation PDF — ${j.quotationNo || j.masterId}`,
+                                fileName: payload.fileName,
+                                mimeType: payload.mimeType,
+                                format: 'PDF',
+                                category: 'Quotation',
+                                base64: payload.base64,
+                                sizeBytes: payload.sizeBytes,
+                                masterId: j.masterId,
+                                quotationNo: j.quotationNo,
+                                clientName:
+                                  j.clientName && j.clientName !== 'Direct'
+                                    ? `${j.clientName} • ${j.bankCompanyName || j.customerName}`
+                                    : j.bankCompanyName || j.customerName,
+                              });
+                              setEmailInitialIds([saved.id]);
+                              setEmailJob(j);
+                            }}
+                            className="p-1.5 text-violet-600 hover:bg-violet-50 rounded-md transition cursor-pointer"
+                            title="Prepare Email with Quotation Outputs & Custom Body"
+                          >
+                            <Mail className="w-3.5 h-3.5" />
                           </button>
                           {canManageQuotations ? (
                             <button
@@ -552,11 +763,20 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
         </div>
       </div>
 
-      {/* Official Quotation Print / PDF / CSV Preview Modal */}
+      {/* Official Quotation & WCR Print Preview Modal */}
       <QuotationPreviewModal
         job={previewJob}
         isOpen={Boolean(previewJob)}
         onClose={() => setPreviewJob(null)}
+        initialMode={previewInitialMode}
+      />
+
+      {/* Prepare Email Modal */}
+      <EmailOutputModal
+        isOpen={Boolean(emailJob)}
+        onClose={() => setEmailJob(null)}
+        initialSelectedIds={emailInitialIds}
+        contextJob={emailJob}
       />
 
       {/* Full BOQ Line-Item Quotation Builder Modal */}
@@ -604,13 +824,57 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                           {j.masterId} — {j.customerName} ({j.branchName})
                         </option>
                       ))}
+                      <option value="__NEW__">
+                        + Create New Job + Quote (Auto ID: {generateNextMasterId(quotationDate)})
+                      </option>
                     </select>
                   </div>
 
+                  {selectedMasterId === '__NEW__' && (
+                    <>
+                      <div className="md:col-span-6">
+                        <label className="block text-[11px] font-semibold text-indigo-700 mb-1">
+                          New Client / Bank Name <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={newClientName}
+                          onChange={(e) => setNewClientName(e.target.value)}
+                          placeholder="e.g. CSB Bank Ltd"
+                          className="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-xs font-semibold text-slate-900"
+                          required
+                        />
+                      </div>
+                      <div className="md:col-span-6">
+                        <label className="block text-[11px] font-semibold text-indigo-700 mb-1">
+                          New Branch / Site Location <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={newBranchName}
+                          onChange={(e) => setNewBranchName(e.target.value)}
+                          placeholder="e.g. Paschim Vihar, New Delhi"
+                          className="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-xs font-semibold text-slate-900"
+                          required
+                        />
+                      </div>
+                    </>
+                  )}
+
                   <div className="md:col-span-3">
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                      Quotation No <span className="text-rose-500">*</span>
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                        Quotation No <span className="text-rose-500">*</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setQuotationNo(generateNextQuotationNo(quotationDate))}
+                        className="text-[10px] font-bold text-indigo-600 hover:underline cursor-pointer"
+                        title="Generate next sequential Quotation No"
+                      >
+                        Auto Next
+                      </button>
+                    </div>
                     <input
                       type="text"
                       value={quotationNo}
@@ -977,13 +1241,86 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+                {/* Auto-Generated CSB WCR Certificate Details */}
+                <div className="p-4 rounded-xl bg-teal-50/50 border border-teal-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ClipboardCheck className="w-4 h-4 text-teal-700" />
+                      <span className="text-xs font-bold text-teal-950 uppercase tracking-wider">
+                        CSB R&amp;M Work Completion Certificate (WCR) — Auto-Synced With BOQ Items
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-teal-700 font-medium">
+                      S.N, Items, OUM &amp; Quantity populate WCR automatically
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        WCR Date (DD/MM/YYYY)
+                      </label>
+                      <input
+                        type="date"
+                        value={wcrDate}
+                        onChange={(e) => setWcrDate(e.target.value)}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Technician Name
+                      </label>
+                      <input
+                        type="text"
+                        value={wcrTechnicianName}
+                        onChange={(e) => setWcrTechnicianName(e.target.value)}
+                        placeholder="e.g. Suresh / Sonu"
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Authorized Signatory Name
+                      </label>
+                      <input
+                        type="text"
+                        value={wcrAuthorizedSignatory}
+                        onChange={(e) => setWcrAuthorizedSignatory(e.target.value)}
+                        placeholder="Optional Signatory Name"
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        WCR Remarks
+                      </label>
+                      <input
+                        type="text"
+                        value={wcrRemarks}
+                        onChange={(e) => setWcrRemarks(e.target.value)}
+                        placeholder="Work completed cleanly..."
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-slate-100">
                   <button
                     type="button"
                     onClick={() => setIsModalOpen(false)}
                     className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-medium transition cursor-pointer"
                   >
                     Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => saveQuoteAndOptionallyPreview('both')}
+                    className="flex items-center gap-1.5 px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold transition cursor-pointer shadow-xs"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Save &amp; Print Preview (Quote + WCR)</span>
                   </button>
                   <button
                     type="submit"
