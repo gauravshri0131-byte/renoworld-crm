@@ -7,6 +7,7 @@ import { ManagementDashboard } from './components/dashboard/ManagementDashboard'
 import { MasterRegister } from './components/register/MasterRegister';
 import { MasterIdLookup } from './components/lookup/MasterIdLookup';
 import { QuotationsModule } from './components/quotations/QuotationsModule';
+import { WcrCertificatesModule } from './components/wcr/WcrCertificatesModule';
 import { ApprovalsModule } from './components/approvals/ApprovalsModule';
 import { WorkExecutionWorkspace } from './components/work/WorkExecutionWorkspace';
 import { InvoicesModule } from './components/invoices/InvoicesModule';
@@ -71,6 +72,7 @@ const AppContent: React.FC = () => {
     register: 'Master Register (36-Column Operational Engine)',
     lookup: 'Master ID Lifecycle Lookup (360° Search)',
     quotations: 'Quotations Management',
+    wcr: 'R&M Work Completion Certificates (WCR)',
     approvals: 'Approvals & Client Purchase Orders (POs)',
     work: 'Field Work Execution & WCR Verification',
     invoices: 'Tax Invoices & Consolidated Billing',
@@ -146,6 +148,13 @@ const AppContent: React.FC = () => {
               <QuotationsModule
                 onSelectJob={handleSelectJob}
                 canManageQuotations={permissions.canManageQuotations}
+              />
+            )}
+
+            {activeNav === 'wcr' && (
+              <WcrCertificatesModule
+                onSelectJob={handleSelectJob}
+                canManageWcr={permissions.canEditWorkExecution || permissions.canManageQuotations}
               />
             )}
 

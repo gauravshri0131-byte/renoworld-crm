@@ -14,7 +14,6 @@ import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { exportExcelWorkbook, importExcelWorkbook } from '../../utils/excelEngine';
 import { ROLE_PERMISSIONS } from '../../utils/rbac';
-import { RW_MARK_DATA_URI } from '../../data/logoAssets';
 
 interface HeaderProps {
   title: string;
@@ -286,7 +285,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         )}
 
-        {/* Notification Bell */}
+        {/* Notification Bell (Only 1 logo across CRM kept in top-left Sidebar) */}
         <button
           title="Notifications"
           onClick={() => showToast('No New Alerts', 'All active branches and jobs are running normally.', 'info')}
@@ -295,20 +294,6 @@ export const Header: React.FC<HeaderProps> = ({
           <Bell className="w-4 h-4" />
           <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" />
         </button>
-
-        {/* Top-Right Brand Logo (Clean, no black REN badge) */}
-        <div className="flex items-center pl-2 border-l border-slate-200">
-          <div
-            title={`${currentUser.name} (${currentUser.roleTitle}) — Renoworld Enterprises`}
-            className="flex items-center justify-center px-2 py-1 rounded-lg bg-slate-50 border border-slate-200/80 shadow-2xs"
-          >
-            <img
-              src={RW_MARK_DATA_URI}
-              alt="Renoworld Enterprises Logo"
-              className="h-6 w-auto object-contain"
-            />
-          </div>
-        </div>
       </div>
     </header>
   );

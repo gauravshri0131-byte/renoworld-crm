@@ -30,7 +30,7 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
   // Consolidated Invoice Builder State (matching Mockup D Right Panel)
   const [selectedJobIds, setSelectedJobIds] = useState<string[]>([]);
   const [invoiceNumber, setInvoiceNumber] = useState('');
-  const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().split('T')[0]);
+  const [invoiceDate, setInvoiceDate] = useState('');
   const [receivedAmount, setReceivedAmount] = useState<number>(0);
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('NEFT/RTGS');
   const [utrReference, setUtrReference] = useState('');
@@ -76,22 +76,21 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
   };
 
   const handleOpenBuilder = (presetJob?: JobRecord) => {
-    const today = new Date().toISOString().split('T')[0];
-    const autoNextInv = generateNextInvoiceNo(presetJob?.invoiceDate || today);
+    const autoNextInv = generateNextInvoiceNo(presetJob?.invoiceDate || undefined);
     if (presetJob) {
       setSelectedJobIds([presetJob.masterId]);
       const autoNum = presetJob.invoiceNo || autoNextInv;
       setInvoiceNumber(autoNum);
       const amt = presetJob.receivedAmount || 0;
       setReceivedAmount(amt);
-      setInvoiceDate(presetJob.invoiceDate || today);
+      setInvoiceDate(presetJob.invoiceDate || '');
       setUtrReference(presetJob.utrReference || '');
       setRemarks(presetJob.remarks || '');
     } else {
       setSelectedJobIds(eligibleJobs.length > 0 ? [eligibleJobs[0].masterId] : []);
       setInvoiceNumber(autoNextInv);
       setReceivedAmount(0);
-      setInvoiceDate(today);
+      setInvoiceDate('');
       setUtrReference('');
       setRemarks('');
     }
@@ -102,6 +101,15 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
     e.preventDefault();
     if (selectedJobIds.length === 0) {
       showToast('Selection Required', 'Please select at least one Master ID.', 'error');
+      return;
+    }
+
+    if (!invoiceDate.trim()) {
+      showToast(
+        'Invoice Date Required',
+        'Please enter the mandatory Invoice Date before generating the invoice.',
+        'error'
+      );
       return;
     }
 

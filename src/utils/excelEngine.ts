@@ -213,8 +213,11 @@ export function buildWcrRows(job: JobRecord): any[][] {
   const branchAddr =
     job.branchAddress ||
     `${job.bankCompanyName || job.customerName} - ${job.branchName}, ${job.cityState || ''}`;
-  const wcrDate = job.wcrDate || job.completionDate || job.quotationDate || job.date || '';
-  const branchCode = job.branchCode || 'NA';
+  const rawWcrDate = job.wcrDate || job.completionDate || job.quotationDate || job.date || '';
+  const wcrDate = /^\d{4}-\d{2}-\d{2}$/.test(rawWcrDate)
+    ? `${rawWcrDate.split('-')[2]}/${rawWcrDate.split('-')[1]}/${rawWcrDate.split('-')[0]}`
+    : rawWcrDate;
+  const branchCode = job.branchCode || '';
   const techName = job.partnerName || job.technicianName || '';
   const wcrRemarks = job.wcrRemarks || job.remarks || '';
   const authSignatory = job.wcrAuthorizedSignatory || '';

@@ -67,8 +67,8 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
     setAssignedTo(job.assignedTo || '');
     setTechnicianName(job.partnerName || job.technicianName || '');
     setPartnerContactNo(job.partnerContactNo || '');
-    setSiteVisitDate(job.siteVisitDate || new Date().toISOString().split('T')[0]);
-    setPlannedDate(job.plannedDate || new Date().toISOString().split('T')[0]);
+    setSiteVisitDate(job.siteVisitDate || '');
+    setPlannedDate(job.plannedDate || '');
     setCompletionDate(job.completionDate || '');
     setWcrDate(job.wcrDate || '');
     setWorkStatus(job.workStatus || 'In Progress');
@@ -94,6 +94,24 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedJob) return;
+
+    if (!siteVisitDate.trim() || !plannedDate.trim()) {
+      showToast(
+        'Execution Dates Required',
+        'Please enter both Site Visit Date and Planned Target Date before saving.',
+        'error'
+      );
+      return;
+    }
+
+    if (wcrStatus === 'Yes' && !wcrDate.trim()) {
+      showToast(
+        'WCR Date Required',
+        'Please enter the WCR Date when marking WCR Status as Verified & Signed.',
+        'error'
+      );
+      return;
+    }
 
     saveWorkExecution({
       masterId: selectedJob.masterId,
@@ -607,24 +625,26 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Site Visit Date
+                      Site Visit Date <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="date"
                       value={siteVisitDate}
                       onChange={(e) => setSiteVisitDate(e.target.value)}
+                      required
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Planned Target Date
+                      Planned Target Date <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="date"
                       value={plannedDate}
                       onChange={(e) => setPlannedDate(e.target.value)}
+                      required
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                     />
                   </div>

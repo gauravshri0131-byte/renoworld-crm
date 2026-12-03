@@ -47,9 +47,9 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
   const [verbalApprovalStatus, setVerbalApprovalStatus] = useState<VerbalMailStatus>('Done');
   const [mailApprovalStatus, setMailApprovalStatus] = useState<VerbalMailStatus>('Done');
   const [approvedAmount, setApprovedAmount] = useState<number>(0);
-  const [approvalDate, setApprovalDate] = useState(new Date().toISOString().split('T')[0]);
+  const [approvalDate, setApprovalDate] = useState('');
   const [poNo, setPoNo] = useState('');
-  const [poDate, setPoDate] = useState(new Date().toISOString().split('T')[0]);
+  const [poDate, setPoDate] = useState('');
   const [poAmount, setPoAmount] = useState<number>(0);
   const [poStatus, setPoStatus] = useState<PoStatus>('Received');
   const [remarks, setRemarks] = useState('');
@@ -68,9 +68,9 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
       setVerbalApprovalStatus(jobToApprove.verbalApprovalStatus || 'Done');
       setMailApprovalStatus(jobToApprove.mailApprovalStatus || 'Done');
       setApprovedAmount(jobToApprove.approvedAmount || jobToApprove.quotationAmount || 0);
-      setApprovalDate(jobToApprove.approvalDate || new Date().toISOString().split('T')[0]);
+      setApprovalDate(jobToApprove.approvalDate || '');
       setPoNo(jobToApprove.poNo || nextAutoPo);
-      setPoDate(jobToApprove.poDate || new Date().toISOString().split('T')[0]);
+      setPoDate(jobToApprove.poDate || '');
       setPoAmount(jobToApprove.poAmount || jobToApprove.approvedAmount || jobToApprove.quotationAmount || 0);
       setPoStatus(jobToApprove.poStatus || 'Received');
       setRemarks(jobToApprove.remarks || '');
@@ -78,9 +78,9 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
       setSelectedMasterId('');
       setApprovalStatus('Approved');
       setApprovedAmount(0);
-      setApprovalDate(new Date().toISOString().split('T')[0]);
+      setApprovalDate('');
       setPoNo(nextAutoPo);
-      setPoDate(new Date().toISOString().split('T')[0]);
+      setPoDate('');
       setPoAmount(0);
       setPoStatus('Received');
       setRemarks('');
@@ -98,6 +98,8 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
       } else if (matched.quotationAmount) {
         setApprovedAmount(matched.quotationAmount);
       }
+      setApprovalDate(matched.approvalDate || '');
+      setPoDate(matched.poDate || '');
       if (matched.poNo) setPoNo(matched.poNo);
       if (matched.poAmount) {
         setPoAmount(matched.poAmount);
@@ -111,6 +113,24 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
     e.preventDefault();
     if (!selectedMasterId) {
       showToast('Master ID Required', 'Please select a Master ID for this approval / PO.', 'error');
+      return;
+    }
+
+    if (!approvalDate.trim()) {
+      showToast(
+        'Approval Date Required',
+        'Please enter the mandatory Approval Sanction Date before proceeding.',
+        'error'
+      );
+      return;
+    }
+
+    if ((poStatus === 'Received' || poNo.trim().length > 0) && !poDate.trim()) {
+      showToast(
+        'PO Issue Date Required',
+        'Please enter the mandatory PO Issue Date before proceeding.',
+        'error'
+      );
       return;
     }
 
@@ -569,12 +589,13 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      PO Issue Date
+                      PO Issue Date {(poStatus === 'Received' || poNo.trim().length > 0) && <span className="text-rose-500">*</span>}
                     </label>
                     <input
                       type="date"
                       value={poDate}
                       onChange={(e) => setPoDate(e.target.value)}
+                      required={poStatus === 'Received' || poNo.trim().length > 0}
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                     />
                   </div>

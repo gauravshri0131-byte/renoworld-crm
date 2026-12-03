@@ -32,7 +32,8 @@ import {
   export49ColTrackerCSV,
 } from '../../utils/excelEngine';
 import { EmailOutputModal } from './EmailOutputModal';
-import { QuotationPreviewModal, PreviewDocumentMode } from '../quotations/QuotationPreviewModal';
+import { QuotationPreviewModal } from '../quotations/QuotationPreviewModal';
+import { WcrPreviewModal } from '../wcr/WcrPreviewModal';
 
 const formatBytes = (bytes: number): string => {
   if (bytes < 1024) return `${bytes} B`;
@@ -74,8 +75,8 @@ export const SavedOutputsModule: React.FC = () => {
   // Print / Output Visual Preview Modal state
   const [previewOutput, setPreviewOutput] = useState<SavedOutputRecord | null>(null);
   const [previewBlobUrl, setPreviewBlobUrl] = useState<string>('');
-  const [previewLinkedJobId, setPreviewLinkedJobId] = useState<string | null>(null);
-  const [previewLinkedMode, setPreviewLinkedMode] = useState<PreviewDocumentMode>('quotation');
+  const [previewQuoteJobId, setPreviewQuoteJobId] = useState<string | null>(null);
+  const [previewWcrJobId, setPreviewWcrJobId] = useState<string | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
@@ -98,14 +99,15 @@ export const SavedOutputsModule: React.FC = () => {
 
   const handleOpenPrintPreview = (out: SavedOutputRecord) => {
     const matchedJob = out.masterId ? jobs.find((j) => j.masterId === out.masterId) : undefined;
-    if (
-      matchedJob &&
-      out.format === 'PDF' &&
-      (out.category === 'Quotation' || out.category === 'WCR Certificate')
-    ) {
-      setPreviewLinkedMode(out.category === 'WCR Certificate' ? 'wcr' : 'quotation');
-      setPreviewLinkedJobId(matchedJob.masterId);
-      return;
+    if (matchedJob && out.format === 'PDF') {
+      if (out.category === 'WCR Certificate') {
+        setPreviewWcrJobId(matchedJob.masterId);
+        return;
+      }
+      if (out.category === 'Quotation') {
+        setPreviewQuoteJobId(matchedJob.masterId);
+        return;
+      }
     }
     setPreviewOutput(out);
   };
@@ -607,12 +609,18 @@ export const SavedOutputsModule: React.FC = () => {
         initialSelectedIds={emailInitialIds}
       />
 
-      {/* Job-linked Quote / WCR Visual Print Preview */}
+      {/* Job-linked Quote Visual Print Preview */}
       <QuotationPreviewModal
-        job={previewLinkedJobId ? jobs.find((j) => j.masterId === previewLinkedJobId) || null : null}
-        isOpen={Boolean(previewLinkedJobId)}
-        onClose={() => setPreviewLinkedJobId(null)}
-        initialMode={previewLinkedMode}
+        job={previewQuoteJobId ? jobs.find((j) => j.masterId === previewQuoteJobId) || null : null}
+        isOpen={Boolean(previewQuoteJobId)}
+        onClose={() => setPreviewQuoteJobId(null)}
+      />
+
+      {/* Job-linked Standalone WCR Print Preview */}
+      <WcrPreviewModal
+        job={previewWcrJobId ? jobs.find((j) => j.masterId === previewWcrJobId) || null : null}
+        isOpen={Boolean(previewWcrJobId)}
+        onClose={() => setPreviewWcrJobId(null)}
       />
 
       {/* Generic PDF / CSV Visual Print Preview Modal */}

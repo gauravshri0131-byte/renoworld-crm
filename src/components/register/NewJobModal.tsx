@@ -26,9 +26,7 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
   const { customers, generateNextMasterId, addJob } = useData();
   const { showToast } = useToast();
 
-  const todayStr = new Date().toISOString().split('T')[0];
-
-  const [jobDate, setJobDate] = useState(todayStr);
+  const [jobDate, setJobDate] = useState('');
   const [generatedMasterId, setGeneratedMasterId] = useState('');
   const [selectedCustomerBranchKey, setSelectedCustomerBranchKey] = useState('');
   const [customerId, setCustomerId] = useState('');
@@ -83,7 +81,6 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
       setClientName(first.clientName || 'Direct');
       setCustomerName(first.customerName);
       setBranchName(first.branchName);
-      setBranchCode(first.branchCode);
       setBranchAddress(first.address || '');
       setCityState(`${first.city}, ${first.state}`);
       setClientSpoc(first.clientSpoc);
@@ -93,7 +90,7 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
     }
   }, [isOpen, customers, selectedCustomerBranchKey]);
 
-  // Auto-populate branch details when customer is selected (Rule 2 XLOOKUP logic)
+  // Auto-populate branch details when customer is selected (Rule 2 XLOOKUP logic; Branch Code remains manual/editable)
   const handleCustomerChange = (key: string) => {
     setSelectedCustomerBranchKey(key);
     const [cId, bCode] = key.split('__');
@@ -103,7 +100,6 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
       setClientName(matched.clientName || 'Direct');
       setCustomerName(matched.customerName);
       setBranchName(matched.branchName);
-      setBranchCode(matched.branchCode);
       setBranchAddress(matched.address || '');
       setCityState(`${matched.city}, ${matched.state}`);
       setClientSpoc(matched.clientSpoc);
@@ -121,6 +117,11 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!jobDate.trim()) {
+      showToast('Job Date Required', 'Please enter the mandatory Job Date before saving.', 'error');
+      return;
+    }
 
     if (!customerName || !branchName) {
       showToast('Customer & Branch Required', 'Please specify a valid Customer and Branch location.', 'error');
@@ -230,7 +231,7 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
 
               <div className="flex items-center gap-2">
                 <label className="text-xs font-medium text-slate-600 whitespace-nowrap">
-                  Job Date:
+                  Job Date <span className="text-rose-500">*</span>:
                 </label>
                 <input
                   type="date"
@@ -250,7 +251,7 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
                     <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
                       <span>Select Corporate Client &amp; Branch (Rule 2 Relational Spine)</span>
                       <span className="text-[11px] text-indigo-600 font-normal">
-                        Auto-fills Code, City, SPOC &amp; Phone
+                        Auto-fills City, SPOC &amp; Phone (Branch Code editable)
                       </span>
                     </label>
                     <div className="relative">
@@ -342,14 +343,15 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
                   ) : (
                     <>
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                          Branch Code (Auto)
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Branch Code (Editable)
                         </label>
                         <input
                           type="text"
                           value={branchCode}
-                          readOnly
-                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-600 cursor-not-allowed"
+                          onChange={(e) => setBranchCode(e.target.value)}
+                          placeholder="Enter Branch Code"
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                         />
                       </div>
                       <div>

@@ -261,6 +261,7 @@ export interface JobRecord {
   technicianName?: string;
   actualExpense?: number;
   isConsolidated?: boolean;
+  paymentMode?: PaymentMode;
   utrReference?: string;
   updatedOn?: string;
   updatedStage?: string;
@@ -289,6 +290,7 @@ export type SavedOutputFormat = 'PDF' | 'XLSX' | 'CSV';
 export type SavedOutputCategory =
   | 'Quotation'
   | 'WCR Certificate'
+  | 'Payment Receipt'
   | '49-Col Tracker'
   | 'Combined Bundle'
   | 'Master Workbook';

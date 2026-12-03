@@ -54,6 +54,7 @@ interface DataContextType {
     masterId: string;
     quotationNo: string;
     quotationDate: string;
+    branchCode?: string;
     description?: string;
     workDescriptionSummary?: string;
     workGivenBy?: string;
@@ -65,12 +66,22 @@ interface DataContextType {
     quotationItems?: QuotationLineItem[];
     gstType?: GstType;
     roundOff?: number;
+    advanceAmount?: number;
+    paymentMode?: string;
     quotationTerms?: QuotationTerms;
-    wcrDate?: string;
-    technicianName?: string;
-    wcrRemarks?: string;
-    wcrAuthorizedSignatory?: string;
     remarks?: string;
+  }) => void;
+
+  saveWcrCertificate: (data: {
+    masterId: string;
+    wcrDate: string;
+    branchCode?: string;
+    branchAddress?: string;
+    technicianName?: string;
+    wcrAuthorizedSignatory?: string;
+    wcrStatus: WcrStatus;
+    wcrRemarks?: string;
+    quotationItems?: QuotationLineItem[];
   }) => void;
 
   saveApprovalPo: (data: {
@@ -488,11 +499,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
-  // 1. Quotations Module Sync Action (with BOQ Line Items & GST calculation)
+  // 1. Quotations Module Sync Action (with BOQ Line Items, Branch Code & Payment/GST calculation — detached from WCR)
   const saveQuotation = (data: {
     masterId: string;
     quotationNo: string;
     quotationDate: string;
+    branchCode?: string;
     description?: string;
     workDescriptionSummary?: string;
     workGivenBy?: string;
@@ -504,11 +516,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     quotationItems?: QuotationLineItem[];
     gstType?: GstType;
     roundOff?: number;
+    advanceAmount?: number;
+    paymentMode?: string;
     quotationTerms?: QuotationTerms;
-    wcrDate?: string;
-    technicianName?: string;
-    wcrRemarks?: string;
-    wcrAuthorizedSignatory?: string;
     remarks?: string;
   }) => {
     setJobs((prev) =>
@@ -529,6 +539,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ...job,
           quotationNo: data.quotationNo,
           quotationDate: data.quotationDate,
+          branchCode: data.branchCode !== undefined ? data.branchCode : job.branchCode,
           quotationAmount: data.quotationAmount,
           quotationStatus: data.quotationStatus,
           quotationValidity: data.validity,
@@ -540,18 +551,61 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           quotationItems: data.quotationItems !== undefined ? data.quotationItems : job.quotationItems,
           gstType: data.gstType !== undefined ? data.gstType : job.gstType,
           roundOff: data.roundOff !== undefined ? data.roundOff : job.roundOff,
+          advanceAmount: data.advanceAmount !== undefined ? data.advanceAmount : job.advanceAmount,
+          paymentMode: (data.paymentMode as any) || job.paymentMode,
           quotationTerms: data.quotationTerms || job.quotationTerms,
-          wcrDate: data.wcrDate !== undefined ? data.wcrDate : job.wcrDate,
+          currentStatus: nextStatus,
+          remarks: data.remarks || job.remarks,
+          updatedOn: 'Quotation Updated',
+        };
+
+        const derived = calculateJobDerivedFields(merged);
+        return { ...merged, ...derived };
+      })
+    );
+  };
+
+  // 1B. Dedicated WCR Certificates Sync Action
+  const saveWcrCertificate = (data: {
+    masterId: string;
+    wcrDate: string;
+    branchCode?: string;
+    branchAddress?: string;
+    technicianName?: string;
+    wcrAuthorizedSignatory?: string;
+    wcrStatus: WcrStatus;
+    wcrRemarks?: string;
+    quotationItems?: QuotationLineItem[];
+  }) => {
+    setJobs((prev) =>
+      prev.map((job) => {
+        if (job.masterId !== data.masterId) return job;
+
+        const nextStatus: PipelineStatus =
+          data.wcrStatus === 'Yes' &&
+          ['New', 'Quotation Sent', 'Approval Pending', 'Approved', 'PO Received', 'Work In Progress'].includes(
+            job.currentStatus
+          )
+            ? 'Completed'
+            : job.currentStatus;
+
+        const merged: JobRecord = {
+          ...job,
+          wcrDate: data.wcrDate,
+          branchCode: data.branchCode !== undefined ? data.branchCode : job.branchCode,
+          branchAddress: data.branchAddress !== undefined ? data.branchAddress : job.branchAddress,
           technicianName: data.technicianName !== undefined ? data.technicianName : job.technicianName,
           partnerName: data.technicianName !== undefined ? data.technicianName : job.partnerName,
-          wcrRemarks: data.wcrRemarks !== undefined ? data.wcrRemarks : job.wcrRemarks,
           wcrAuthorizedSignatory:
             data.wcrAuthorizedSignatory !== undefined
               ? data.wcrAuthorizedSignatory
               : job.wcrAuthorizedSignatory,
+          wcrStatus: data.wcrStatus,
+          workStatus: data.wcrStatus === 'Yes' ? 'Completed' : job.workStatus,
+          wcrRemarks: data.wcrRemarks !== undefined ? data.wcrRemarks : job.wcrRemarks,
+          quotationItems: data.quotationItems !== undefined ? data.quotationItems : job.quotationItems,
           currentStatus: nextStatus,
-          remarks: data.remarks || job.remarks,
-          updatedOn: 'Quotation Updated',
+          updatedOn: 'WCR Certificate Updated',
         };
 
         const derived = calculateJobDerivedFields(merged);
@@ -706,6 +760,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           billStatus: 'Done',
           receivedAmount: allocatedRec,
           isConsolidated: isMultiJob,
+          paymentMode: (data.paymentMode as any) || job.paymentMode,
           paymentDate: allocatedRec > 0 ? data.invoiceDate : job.paymentDate,
           paymentStatus:
             allocatedRec >= allocatedInv && allocatedInv > 0
@@ -756,6 +811,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ...job,
           receivedAmount: newRec,
           paymentDate: data.paymentDate,
+          paymentMode: (data.mode as any) || job.paymentMode,
           utrReference: data.utrReference,
           paymentStatus: bal === 0 && inv > 0 ? 'Received' : 'Part Received',
           currentStatus: nextStatus,
@@ -874,6 +930,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         toggleProductionMode,
         importData,
         saveQuotation,
+        saveWcrCertificate,
         saveApprovalPo,
         saveWorkExecution,
         createConsolidatedInvoice,

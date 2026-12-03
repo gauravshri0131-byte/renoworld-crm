@@ -33,7 +33,8 @@ import {
   export49ColTrackerExcel,
   export49ColTrackerCSV,
 } from '../../utils/excelEngine';
-import { QuotationPreviewModal, PreviewDocumentMode } from '../quotations/QuotationPreviewModal';
+import { QuotationPreviewModal } from '../quotations/QuotationPreviewModal';
+import { WcrPreviewModal } from '../wcr/WcrPreviewModal';
 import { EmailOutputModal } from './EmailOutputModal';
 
 interface ClientDocsExplorerProps {
@@ -99,7 +100,7 @@ export const ClientDocsExplorer: React.FC<ClientDocsExplorerProps> = ({
 
   const [clientQuery, setClientQuery] = useState(initialClientQuery);
   const [previewJob, setPreviewJob] = useState<JobRecord | null>(null);
-  const [previewInitialMode, setPreviewInitialMode] = useState<PreviewDocumentMode>('quotation');
+  const [wcrPreviewJob, setWcrPreviewJob] = useState<JobRecord | null>(null);
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [emailInitialIds, setEmailInitialIds] = useState<string[]>([]);
   const [emailContextJob, setEmailContextJob] = useState<JobRecord | null>(null);
@@ -778,12 +779,9 @@ export const ClientDocsExplorer: React.FC<ClientDocsExplorerProps> = ({
                             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setPreviewInitialMode('quotation');
-                                  setPreviewJob(job);
-                                }}
+                                onClick={() => setPreviewJob(job)}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-700 text-white rounded-lg text-[11px] font-semibold transition cursor-pointer"
-                                title="Open Print Preview (shows exact page to print)"
+                                title="Open Official Quotation Print Preview"
                               >
                                 <Printer className="w-3 h-3" />
                                 <span>Print Preview</span>
@@ -791,12 +789,9 @@ export const ClientDocsExplorer: React.FC<ClientDocsExplorerProps> = ({
 
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setPreviewInitialMode('wcr');
-                                  setPreviewJob(job);
-                                }}
+                                onClick={() => setWcrPreviewJob(job)}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-lg text-[11px] font-semibold transition cursor-pointer"
-                                title="Preview & Print CSB R&M WCR Certificate"
+                                title="Preview & Print Standalone CSB R&M WCR Certificate"
                               >
                                 <Eye className="w-3 h-3" />
                                 <span>WCR</span>
@@ -915,10 +910,11 @@ export const ClientDocsExplorer: React.FC<ClientDocsExplorerProps> = ({
                               onClick={() => {
                                 const linkedJob = group.jobs.find((j) => j.masterId === doc.masterId);
                                 if (doc.format === 'PDF' && linkedJob) {
-                                  setPreviewInitialMode(
-                                    doc.category === 'WCR Certificate' ? 'wcr' : 'quotation'
-                                  );
-                                  setPreviewJob(linkedJob);
+                                  if (doc.category === 'WCR Certificate') {
+                                    setWcrPreviewJob(linkedJob);
+                                  } else {
+                                    setPreviewJob(linkedJob);
+                                  }
                                   return;
                                 }
                                 downloadBase64File(doc.contentBase64, doc.fileName, doc.mimeType);
@@ -957,7 +953,12 @@ export const ClientDocsExplorer: React.FC<ClientDocsExplorerProps> = ({
         job={previewJob}
         isOpen={Boolean(previewJob)}
         onClose={() => setPreviewJob(null)}
-        initialMode={previewInitialMode}
+      />
+
+      <WcrPreviewModal
+        job={wcrPreviewJob}
+        isOpen={Boolean(wcrPreviewJob)}
+        onClose={() => setWcrPreviewJob(null)}
       />
 
       <EmailOutputModal

@@ -60,11 +60,10 @@ function renderQuotationToDoc(doc: jsPDF, job: JobRecord) {
   const summaryDesc = job.workDescriptionSummary || job.requirement || job.serviceType || '';
 
   // -------------------------------------------------------------------------
-  // 1. TOP HEADER: LOGO TOP-LEFT & TOP-RIGHT + QUOTATION + RENOWORLD ENTERPRISES (PINK & BLUE)
+  // 1. TOP HEADER: ONLY 1 LOGO TOP-LEFT + QUOTATION + RENOWORLD ENTERPRISES (PINK & BLUE)
   // -------------------------------------------------------------------------
   try {
     doc.addImage(RW_MARK_DATA_URI, 'PNG', margin, 8, 22, 10.3);
-    doc.addImage(RW_MARK_DATA_URI, 'PNG', pageWidth - margin - 22, 8, 22, 10.3);
   } catch {
     // Fallback gracefully if image load fails
   }
@@ -419,7 +418,6 @@ function renderWcrToDoc(doc: jsPDF, job: JobRecord) {
 
   try {
     doc.addImage(RW_MARK_DATA_URI, 'PNG', margin, 9, 22, 10.3);
-    doc.addImage(RW_MARK_DATA_URI, 'PNG', pageWidth - margin - 22, 9, 22, 10.3);
   } catch {
     // ignore
   }
@@ -450,8 +448,11 @@ function renderWcrToDoc(doc: jsPDF, job: JobRecord) {
   const branchAddr =
     job.branchAddress ||
     `${job.bankCompanyName || job.customerName} - ${job.branchName}, ${job.cityState || ''}`;
-  const wcrDate = job.wcrDate || job.completionDate || job.quotationDate || job.date || '';
-  const branchCode = job.branchCode || 'NA';
+  const rawWcrDate = job.wcrDate || job.completionDate || job.quotationDate || job.date || '';
+  const wcrDate = /^\d{4}-\d{2}-\d{2}$/.test(rawWcrDate)
+    ? `${rawWcrDate.slice(8, 10)}/${rawWcrDate.slice(5, 7)}/${rawWcrDate.slice(0, 4)}`
+    : rawWcrDate;
+  const branchCode = job.branchCode || '';
 
   // Left: Branch Address + Branch Code | Right: Date DD/MM/YYYY
   doc.setDrawColor(203, 213, 225);
@@ -606,30 +607,88 @@ export function generateWcrPDFPayload(job: JobRecord): GeneratedFilePayload {
 }
 
 /**
- * Generates a combined multi-page PDF with Official Quotation followed by CSB WCR.
+ * Generates a Payment Receipt PDF with 1 top-left logo.
  */
-export function generateCombinedQuoteAndWcrPDFPayload(job: JobRecord): GeneratedFilePayload {
+export function generatePaymentReceiptPDFPayload(job: JobRecord): GeneratedFilePayload {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
     format: 'a4',
   });
-  renderQuotationToDoc(doc, job);
-  doc.addPage();
-  renderWcrToDoc(doc, job);
 
-  const safeName = (job.quotationNo || job.masterId).replace(/[/\\:*?"<>|]/g, '-');
-  const fileName = `Quote_and_WCR_${safeName}.pdf`;
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const margin = 14;
+  const contentWidth = pageWidth - margin * 2;
+
+  try {
+    doc.addImage(RW_MARK_DATA_URI, 'PNG', margin, 9, 22, 10.3);
+  } catch {
+    // ignore
+  }
+
+  let y = 14;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  const wReno = doc.getTextWidth('RENOWORLD ');
+  const wEnt = doc.getTextWidth('ENTERPRISES');
+  const startX = (pageWidth - (wReno + wEnt)) / 2;
+  doc.setTextColor(255, 92, 109);
+  doc.text('RENOWORLD ', startX, y);
+  doc.setTextColor(62, 145, 175);
+  doc.text('ENTERPRISES', startX + wReno, y);
+
+  y += 7;
+  doc.setFontSize(11);
+  doc.setTextColor(15, 23, 42);
+  doc.text('PAYMENT RECEIPT & SETTLEMENT ACKNOWLEDGEMENT', pageWidth / 2, y, {
+    align: 'center',
+  });
+
+  y += 5;
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.5);
+  doc.line(margin, y, pageWidth - margin, y);
+  doc.setLineWidth(0.2);
+
+  y += 7;
+  const rows = [
+    ['Master ID', job.masterId],
+    ['Client / Bank', job.bankCompanyName || job.customerName],
+    ['Branch & Code', `${job.branchName || ''}${job.branchCode ? ` (${job.branchCode})` : ''}`],
+    ['Invoice No.', job.invoiceNo || 'Direct / Advance Payment'],
+    ['Payment Date', job.paymentDate || '-'],
+    ['Payment Mode', job.paymentMode || 'NEFT/RTGS'],
+    ['UTR / Bank Reference', job.utrReference || '-'],
+    ['Total Invoice Amount', `Rs. ${formatNumberIN(job.invoiceAmount || 0)}`],
+    ['Amount Received', `Rs. ${formatNumberIN(job.receivedAmount || 0)}`],
+    ['Balance Remaining', `Rs. ${formatNumberIN(job.balanceAmount || 0)}`],
+    ['Payment Status', job.paymentStatus || 'Received'],
+  ];
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    body: rows,
+    theme: 'grid',
+    styles: {
+      fontSize: 9.5,
+      cellPadding: 3,
+      textColor: [15, 23, 42],
+      lineColor: [203, 213, 225],
+    },
+    columnStyles: {
+      0: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 62 },
+      1: { cellWidth: contentWidth - 62 },
+    },
+  });
+
+  const safeName = (job.masterId || 'RECEIPT').replace(/[/\\:*?"<>|]/g, '-');
+  const fileName = `Payment_Receipt_${safeName}.pdf`;
   const dataUri = doc.output('datauristring');
   const base64 = dataUri.split(',')[1] || '';
   const sizeBytes = Math.round((base64.length * 3) / 4);
 
-  return {
-    fileName,
-    mimeType: 'application/pdf',
-    base64,
-    sizeBytes,
-  };
+  return { fileName, mimeType: 'application/pdf', base64, sizeBytes };
 }
 
 /**

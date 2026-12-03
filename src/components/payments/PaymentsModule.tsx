@@ -6,11 +6,13 @@ import {
   X,
   Check,
   Lock,
+  Printer,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { JobRecord, PAYMENT_MODES, PaymentMode } from '../../types';
 import { formatINR } from '../../utils/formatters';
+import { generatePaymentReceiptPDFPayload, downloadBase64File } from '../../utils/pdfEngine';
 
 interface PaymentsModuleProps {
   onSelectJob: (job: JobRecord) => void;
@@ -21,16 +23,22 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
   onSelectJob,
   canRecordPayments = true,
 }) => {
-  const { jobs, recordPayment } = useData();
+  const { jobs, addJob, recordPayment, saveOutputToVault, generateNextMasterId } = useData();
   const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedMasterId, setSelectedMasterId] = useState('');
 
+  // Standalone Payment Entry Fields (usable even before jobs exist)
+  const [newClientName, setNewClientName] = useState('');
+  const [newBranchName, setNewBranchName] = useState('');
+  const [newBranchCode, setNewBranchCode] = useState('');
+  const [newInvoiceNo, setNewInvoiceNo] = useState('');
+
   // Payment Receipt Form State
   const [amountReceived, setAmountReceived] = useState<number>(0);
-  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
+  const [paymentDate, setPaymentDate] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('NEFT/RTGS');
   const [utrReference, setUtrReference] = useState('');
   const [markAsClosed, setMarkAsClosed] = useState(false);
@@ -49,15 +57,19 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
       setSelectedMasterId(jobToPay.masterId);
       const remainingBal = jobToPay.balanceAmount !== undefined ? jobToPay.balanceAmount : (jobToPay.invoiceAmount || 0);
       setAmountReceived(remainingBal > 0 ? remainingBal : 0);
-      setPaymentDate(new Date().toISOString().split('T')[0]);
-      setPaymentMode('NEFT/RTGS');
+      setPaymentDate('');
+      setPaymentMode(jobToPay.paymentMode || 'NEFT/RTGS');
       setUtrReference(jobToPay.utrReference || '');
       setMarkAsClosed(false);
       setRemarks('');
     } else {
-      setSelectedMasterId('');
+      setSelectedMasterId('__NEW__');
+      setNewClientName('');
+      setNewBranchName('');
+      setNewBranchCode('');
+      setNewInvoiceNo('');
       setAmountReceived(0);
-      setPaymentDate(new Date().toISOString().split('T')[0]);
+      setPaymentDate('');
       setPaymentMode('NEFT/RTGS');
       setUtrReference('');
       setMarkAsClosed(false);
@@ -68,22 +80,84 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
 
   const handleMasterIdSelect = (mId: string) => {
     setSelectedMasterId(mId);
+    if (mId === '__NEW__') {
+      setNewClientName('');
+      setNewBranchName('');
+      setNewBranchCode('');
+      setNewInvoiceNo('');
+      setAmountReceived(0);
+      setPaymentDate('');
+      setUtrReference('');
+      return;
+    }
     const matched = jobs.find((j) => j.masterId === mId);
     if (matched) {
       const bal = matched.balanceAmount || 0;
-      setAmountReceived(bal > 0 ? bal : matched.invoiceAmount || 25000);
+      setAmountReceived(bal > 0 ? bal : matched.invoiceAmount || 0);
+      setPaymentMode(matched.paymentMode || 'NEFT/RTGS');
     }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedMasterId) {
-      alert('Please select a Master ID');
+      showToast('Master ID Required', 'Please select a Master ID or create a standalone payment.', 'error');
       return;
     }
 
+    if (!paymentDate.trim()) {
+      showToast(
+        'Payment Date Required',
+        'Please enter the mandatory Payment Date before recording receipt.',
+        'error'
+      );
+      return;
+    }
+
+    let effectiveMasterId = selectedMasterId;
+
+    if (selectedMasterId === '__NEW__') {
+      if (!newClientName.trim() || !newBranchName.trim()) {
+        showToast(
+          'Client & Branch Required',
+          'Please enter Client / Bank Name and Branch Name to record a standalone payment.',
+          'error'
+        );
+        return;
+      }
+
+      const createdJob = addJob({
+        date: paymentDate,
+        callReceivedDate: paymentDate,
+        customerId: '',
+        clientName: 'Direct',
+        bankCompanyName: newClientName.trim(),
+        customerName: newClientName.trim(),
+        branchName: newBranchName.trim(),
+        branchCode: newBranchCode.trim(),
+        branchAddress: newBranchName.trim(),
+        cityState: newBranchName.trim(),
+        serviceType: 'Repair & Maintenance',
+        requirement: remarks || 'Payment & Commercial Settlement',
+        workDescriptionSummary: remarks || 'Payment & Commercial Settlement',
+        priority: 'Medium',
+        assignedTo: 'Accounts',
+        clientSpoc: 'Accounts',
+        contactPhone: '',
+        currentStatus: markAsClosed ? 'Closed' : 'Payment Received',
+        invoiceNo: newInvoiceNo.trim() || undefined,
+        invoiceAmount: Number(amountReceived) || 0,
+        receivedAmount: 0,
+        paymentMode,
+        utrReference,
+        remarks,
+      });
+
+      effectiveMasterId = createdJob.masterId;
+    }
+
     recordPayment({
-      masterId: selectedMasterId,
+      masterId: effectiveMasterId,
       paymentDate,
       amountReceived: Number(amountReceived) || 0,
       mode: paymentMode,
@@ -94,11 +168,32 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
 
     showToast(
       'Payment Recorded & Ledger Updated',
-      `Received ₹${Number(amountReceived).toLocaleString('en-IN')} for ${selectedMasterId}. UTR: ${utrReference}`,
+      `Received ₹${Number(amountReceived).toLocaleString('en-IN')} for ${effectiveMasterId}. UTR: ${utrReference}`,
       'success'
     );
 
     setIsModalOpen(false);
+  };
+
+  const handleDownloadReceiptPdf = (job: JobRecord) => {
+    const payload = generatePaymentReceiptPDFPayload(job);
+    downloadBase64File(payload.base64, payload.fileName, payload.mimeType);
+    saveOutputToVault({
+      title: `Payment Receipt — ${job.masterId}`,
+      fileName: payload.fileName,
+      mimeType: payload.mimeType,
+      format: 'PDF',
+      category: 'Payment Receipt',
+      base64: payload.base64,
+      sizeBytes: payload.sizeBytes,
+      masterId: job.masterId,
+      quotationNo: job.invoiceNo || job.quotationNo,
+      clientName:
+        job.clientName && job.clientName !== 'Direct'
+          ? `${job.clientName} • ${job.bankCompanyName || job.customerName}`
+          : job.bankCompanyName || job.customerName,
+    });
+    showToast('Payment Receipt Downloaded', `Generated ${payload.fileName} and saved to Vault.`, 'success');
   };
 
   const activeSelectedJob = jobs.find((j) => j.masterId === selectedMasterId);
@@ -242,7 +337,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                     </td>
                     <td className="py-3.5 px-4">
                       <span className="px-2 py-0.5 rounded text-[11px] bg-slate-100 text-slate-700 border border-slate-200">
-                        NEFT/RTGS
+                        {job.paymentMode || 'NEFT/RTGS'}
                       </span>
                     </td>
                     <td className="py-3.5 px-4 font-mono text-slate-800">
@@ -262,20 +357,26 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                         {(job.balanceAmount || 0) === 0 ? 'Fully Paid' : 'Part Received'}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-right">
-                      {canRecordPayments ? (
+                    <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-2">
                         <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenRecord(job);
-                          }}
-                          className="text-xs text-blue-600 hover:text-blue-800 font-semibold"
+                          onClick={() => handleDownloadReceiptPdf(job)}
+                          className="p-1.5 text-slate-700 hover:text-indigo-700 hover:bg-indigo-50 rounded-md transition cursor-pointer"
+                          title="Print / Download Official Payment Receipt PDF"
                         >
-                          + Add Receipt
+                          <Printer className="w-3.5 h-3.5" />
                         </button>
-                      ) : (
-                        <Lock className="w-3.5 h-3.5 text-slate-300 ml-auto" />
-                      )}
+                        {canRecordPayments ? (
+                          <button
+                            onClick={() => handleOpenRecord(job)}
+                            className="text-xs text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
+                          >
+                            + Add Receipt
+                          </button>
+                        ) : (
+                          <Lock className="w-3.5 h-3.5 text-slate-300 ml-auto" />
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -338,7 +439,65 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                         {j.masterId} — {j.customerName} (Bal: {formatINR(j.balanceAmount || 0)})
                       </option>
                     ))}
+                    <option value="__NEW__">
+                      + Record Standalone Payment (Auto Master ID: {generateNextMasterId(paymentDate || undefined)})
+                    </option>
                   </select>
+
+                  {selectedMasterId === '__NEW__' && (
+                    <div className="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-indigo-700 mb-1">
+                          Client / Bank Name <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={newClientName}
+                          onChange={(e) => setNewClientName(e.target.value)}
+                          placeholder="e.g. CSB Bank Ltd"
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-indigo-700 mb-1">
+                          Branch Name <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={newBranchName}
+                          onChange={(e) => setNewBranchName(e.target.value)}
+                          placeholder="e.g. Gurugram"
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Branch Code (Editable)
+                        </label>
+                        <input
+                          type="text"
+                          value={newBranchCode}
+                          onChange={(e) => setNewBranchCode(e.target.value)}
+                          placeholder="Enter Branch Code"
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Invoice Reference (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={newInvoiceNo}
+                          onChange={(e) => setNewInvoiceNo(e.target.value)}
+                          placeholder="e.g. RWE/26-27/001"
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800"
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {activeSelectedJob && (
                     <div className="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs flex items-center justify-between">
