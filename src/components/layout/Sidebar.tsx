@@ -22,6 +22,7 @@ import { Logo } from '../common/Logo';
 import { UserRole, UserProfile } from '../../types';
 import { ROLE_PERMISSIONS } from '../../utils/rbac';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 
 interface SidebarProps {
   activeNav: string;
@@ -42,6 +43,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   const { showToast } = useToast();
+  const { assignedRole } = useAuth();
+  const isSuperAdminAccount = assignedRole === 'SUPER_ADMIN';
 
   const permissions = ROLE_PERMISSIONS[currentUser.role];
 
@@ -183,27 +186,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
 
         {/* Current Active Role Pill / Switcher Button */}
-        <button
-          onClick={() => setRoleMenuOpen(!roleMenuOpen)}
-          className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-lg hover:border-slate-300 transition text-xs shadow-2xs group cursor-pointer"
-        >
-          <div className="flex items-center gap-2 overflow-hidden">
+        {isSuperAdminAccount ? (
+          <button
+            onClick={() => setRoleMenuOpen(!roleMenuOpen)}
+            className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-lg hover:border-slate-300 transition text-xs shadow-2xs group cursor-pointer"
+          >
+            <div className="flex items-center gap-2 overflow-hidden">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
+              <div className="text-left truncate">
+                <p className="text-[10px] uppercase font-semibold text-slate-400 tracking-wider">
+                  Current Access
+                </p>
+                <p className="font-semibold text-slate-900 truncate">
+                  {currentUser.roleTitle}
+                </p>
+              </div>
+            </div>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 transition-transform ${
+                roleMenuOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+        ) : (
+          <div className="w-full flex items-center gap-2 px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
             <div className="text-left truncate">
               <p className="text-[10px] uppercase font-semibold text-slate-400 tracking-wider">
-                Current Access
+                Assigned Access
               </p>
               <p className="font-semibold text-slate-900 truncate">
                 {currentUser.roleTitle}
               </p>
             </div>
           </div>
-          <ChevronDown
-            className={`w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 transition-transform ${
-              roleMenuOpen ? 'rotate-180' : ''
-            }`}
-          />
-        </button>
+        )}
 
         {/* User Card & Logout */}
         <div className="flex items-center justify-between pt-1">

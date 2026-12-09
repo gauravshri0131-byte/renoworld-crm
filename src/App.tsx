@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataProvider, useData } from './context/DataContext';
 import { ToastProvider } from './context/ToastContext';
 import { LoginScreen } from './components/auth/LoginScreen';
@@ -17,13 +18,10 @@ import { ClientsAndBranches } from './components/clients/ClientsAndBranches';
 import { SavedOutputsModule } from './components/outputs/SavedOutputsModule';
 import { ClientDocsExplorer } from './components/outputs/ClientDocsExplorer';
 import { MasterIdInspectorDrawer } from './components/drawer/MasterIdInspectorDrawer';
-import { UserRole, JobRecord } from './types';
-import { DEMO_USERS } from './data/mockData';
+import { JobRecord } from './types';
 import { ROLE_PERMISSIONS } from './utils/rbac';
-import { ShieldAlert, ArrowRight } from 'lucide-react';
+import { ShieldAlert, ArrowRight, Loader2, Cloud } from 'lucide-react';
 
-const AUTH_STORAGE_KEY = 'renoworld_crm_auth_logged_in_v1';
-const ROLE_STORAGE_KEY = 'renoworld_crm_auth_role_v1';
 const NAV_STORAGE_KEY = 'renoworld_crm_active_nav_v1';
 
 const VALID_NAV_IDS = new Set([
@@ -50,25 +48,14 @@ function getNavFromHash(): string | null {
 
 const AppContent: React.FC = () => {
   const { jobs, kpis, pipelineStageCounts } = useData();
-
-  // Persistent Authentication & Role State (survives page refresh cleanly)
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(AUTH_STORAGE_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  const [currentRole, setCurrentRole] = useState<UserRole>(() => {
-    try {
-      const savedRole = localStorage.getItem(ROLE_STORAGE_KEY) as UserRole | null;
-      if (savedRole && DEMO_USERS[savedRole]) return savedRole;
-    } catch {
-      // ignore
-    }
-    return 'SUPER_ADMIN';
-  });
+  const {
+    authLoading,
+    isAuthenticated,
+    userProfile,
+    activeRole,
+    switchPreviewRole,
+    logout,
+  } = useAuth();
 
   // Persistent URL-Hash + LocalStorage Navigation State
   const [activeNav, setActiveNav] = useState<string>(() => {
@@ -88,9 +75,9 @@ const AppContent: React.FC = () => {
   const [selectedJob, setSelectedJob] = useState<JobRecord | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
-  // Active User Profile & Permissions
-  const currentUser = DEMO_USERS[currentRole] || DEMO_USERS.SUPER_ADMIN;
-  const permissions = ROLE_PERMISSIONS[currentRole] || ROLE_PERMISSIONS.SUPER_ADMIN;
+  // Active User Profile & Permissions from Firebase Auth + Firestore Team Directory
+  const currentUser = userProfile;
+  const permissions = ROLE_PERMISSIONS[activeRole] || ROLE_PERMISSIONS.OPS_MANAGER;
 
   // Navigate helper that records module history so browser Back steps between modules (never back to login!)
   const navigateTo = useCallback((navId: string, replace = false) => {
@@ -113,7 +100,7 @@ const AppContent: React.FC = () => {
 
   // Ensure initial logged-in URL hash & guard history entry on mount / refresh
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (!isAuthenticated) return;
     const hashNav = getNavFromHash();
     const initialNav = hashNav || activeNav || permissions.defaultLanding || 'dashboard';
     if (!hashNav) {
@@ -121,12 +108,12 @@ const AppContent: React.FC = () => {
     } else if (!window.history.state?.nav) {
       window.history.replaceState({ nav: initialNav, crmRoot: true }, '', `#/${initialNav}`);
     }
-  }, [isLoggedIn]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Handle Browser Back / Forward ("undo arrow on the tab") without ever leaving CRM or logging out
   useEffect(() => {
     const handlePopState = (e: PopStateEvent) => {
-      if (!isLoggedIn) return;
+      if (!isAuthenticated) return;
       const targetNav = e.state?.nav || getNavFromHash();
       if (targetNav && VALID_NAV_IDS.has(targetNav)) {
         setActiveNav(targetNav);
@@ -145,38 +132,16 @@ const AppContent: React.FC = () => {
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [isLoggedIn, activeNav, permissions.defaultLanding]);
+  }, [isAuthenticated, activeNav, permissions.defaultLanding]);
 
-  const handleLogin = (role: UserRole) => {
-    setCurrentRole(role);
-    setIsLoggedIn(true);
-    try {
-      localStorage.setItem(AUTH_STORAGE_KEY, 'true');
-      localStorage.setItem(ROLE_STORAGE_KEY, role);
-    } catch {
-      // ignore
-    }
-    const landing = ROLE_PERMISSIONS[role]?.defaultLanding || 'dashboard';
-    // Anchor root history + push landing so browser Back button stays inside the CRM portal
-    window.history.replaceState({ nav: landing, crmRoot: true }, '', `#/${landing}`);
-    window.history.pushState({ nav: landing }, '', `#/${landing}`);
-    setActiveNav(landing);
-    try {
-      localStorage.setItem(NAV_STORAGE_KEY, landing);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleLogout = () => {
-    setIsLoggedIn(false);
+  const handleLogout = async () => {
     setIsDrawerOpen(false);
     try {
-      localStorage.removeItem(AUTH_STORAGE_KEY);
       localStorage.removeItem(NAV_STORAGE_KEY);
     } catch {
       // ignore
     }
+    await logout();
     window.history.replaceState(null, '', window.location.pathname);
   };
 
@@ -189,9 +154,23 @@ const AppContent: React.FC = () => {
     setIsDrawerOpen(false);
   };
 
-  // If user is not logged in, render Screen A (Role-Based Login)
-  if (!isLoggedIn) {
-    return <LoginScreen onLogin={handleLogin} activeJobsCount={jobs.length} />;
+  if (authLoading) {
+    return (
+      <div className="min-h-screen w-full bg-[#0F172A] flex flex-col items-center justify-center text-white gap-3">
+        <div className="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center">
+          <Cloud className="w-6 h-6 text-sky-400 animate-pulse" />
+        </div>
+        <div className="flex items-center gap-2 text-xs text-slate-300 font-medium">
+          <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
+          <span>Connecting to Renoworld Cloud CRM...</span>
+        </div>
+      </div>
+    );
+  }
+
+  // If user is not authenticated with Firebase, render LoginScreen
+  if (!isAuthenticated) {
+    return <LoginScreen activeJobsCount={jobs.length} />;
   }
 
   // Active view title mapping
@@ -220,12 +199,7 @@ const AppContent: React.FC = () => {
         onNavigate={(navId) => navigateTo(navId)}
         currentUser={currentUser}
         onSwitchRole={(newRole) => {
-          setCurrentRole(newRole);
-          try {
-            localStorage.setItem(ROLE_STORAGE_KEY, newRole);
-          } catch {
-            // ignore
-          }
+          switchPreviewRole(newRole);
           const landing = ROLE_PERMISSIONS[newRole]?.defaultLanding || 'dashboard';
           navigateTo(landing);
         }}
@@ -354,11 +328,13 @@ const AppContent: React.FC = () => {
 
 export const App: React.FC = () => {
   return (
-    <DataProvider>
-      <ToastProvider>
-        <AppContent />
-      </ToastProvider>
-    </DataProvider>
+    <ToastProvider>
+      <AuthProvider>
+        <DataProvider>
+          <AppContent />
+        </DataProvider>
+      </AuthProvider>
+    </ToastProvider>
   );
 };
 

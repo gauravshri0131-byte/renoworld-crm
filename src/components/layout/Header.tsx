@@ -9,12 +9,18 @@ import {
   Trash2,
   Menu,
   FolderArchive,
+  Cloud,
+  CloudOff,
+  Loader2,
+  Users,
 } from 'lucide-react';
 import { JobRecord, UserProfile } from '../../types';
 import { useData } from '../../context/DataContext';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { exportExcelWorkbook, importExcelWorkbook } from '../../utils/excelEngine';
 import { ROLE_PERMISSIONS } from '../../utils/rbac';
+import { TeamAccessModal } from '../auth/TeamAccessModal';
 
 interface HeaderProps {
   title: string;
@@ -33,8 +39,10 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleMobileMenu,
   onOpenOutputs,
 }) => {
-  const { customers, kpis, clearAllData, importData, saveOutputToVault } = useData();
+  const { customers, kpis, clearAllData, importData, saveOutputToVault, cloudSyncStatus, cloudSyncError } = useData();
+  const { teamMembers } = useAuth();
   const { showToast } = useToast();
+  const [teamModalOpen, setTeamModalOpen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -300,6 +308,38 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         )}
 
+        {/* Cloud Real-Time Sync Status & Team Roster Trigger */}
+        <button
+          onClick={() => setTeamModalOpen(true)}
+          title={cloudSyncError || 'Live Firebase Cloud Sync — Click to view team access & roles'}
+          className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+            cloudSyncStatus === 'error'
+              ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+              : cloudSyncStatus === 'connecting'
+              ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+              : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+          }`}
+        >
+          {cloudSyncStatus === 'error' ? (
+            <CloudOff className="w-3.5 h-3.5 text-rose-600" />
+          ) : cloudSyncStatus === 'connecting' ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600" />
+          ) : (
+            <Cloud className="w-3.5 h-3.5 text-emerald-600" />
+          )}
+          <span>
+            {cloudSyncStatus === 'error'
+              ? 'Sync Issue'
+              : cloudSyncStatus === 'connecting'
+              ? 'Syncing...'
+              : 'Cloud Live'}
+          </span>
+          <span className="inline-flex items-center gap-0.5 pl-1 border-l border-current/20 text-[10px]">
+            <Users className="w-3 h-3" />
+            {teamMembers.length || 1}
+          </span>
+        </button>
+
         {/* Notification Bell (Only 1 logo across CRM kept in top-left Sidebar) */}
         <button
           title="Notifications"
@@ -310,6 +350,7 @@ export const Header: React.FC<HeaderProps> = ({
           <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" />
         </button>
       </div>
+      <TeamAccessModal isOpen={teamModalOpen} onClose={() => setTeamModalOpen(false)} />
     </header>
   );
 };

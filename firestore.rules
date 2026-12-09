@@ -1,0 +1,478 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (Renoworld Enterprises CRM)
+// ===============================================================
+//
+// 1. Collection: crm_users
+//    Document ID: {uid} (Firebase Auth UID)
+//    Purpose: Internal CRM team roster & role assignments.
+//    Read Access: Authenticated CRM team members only (team roster).
+//    Fields:
+//      - role: string (required, enum: SUPER_ADMIN | OPS_MANAGER | FIELD_ENGINEER | ACCOUNTS)
+//      - uid: string (optional, <= 128 chars, must match {uid} on create, immutable)
+//      - id: string (optional, <= 128 chars)
+//      - name: string (optional, <= 120 chars)
+//      - displayName: string (optional, <= 120 chars)
+//      - email: string (optional, valid email or empty, <= 254 chars)
+//      - roleTitle: string (optional, <= 100 chars)
+//      - avatarText: string (optional, <= 16 chars)
+//      - photoURL: string (optional, http(s) URL or empty, <= 1024 chars)
+//      - provider: string (optional, <= 40 chars)
+//      - isActive: bool (optional)
+//      - createdAt: timestamp | string (optional, immutable if present)
+//      - updatedAt: timestamp | string (optional)
+//      - lastLoginAt: timestamp | string (optional)
+//
+// 2. Collection: crm_jobs
+//    Document ID: {docId} (Master ID, e.g. REN-26001)
+//    Purpose: Shared 36/49-column Master Register jobs, BOQ quotations, WCRs, POs, invoices & payments.
+//    Fields:
+//      - masterId: string (required, 1..64 chars, immutable on update)
+//      - customerName: string (required, 1..200 chars)
+//      - branchName: string (required, 1..200 chars)
+//      - currentStatus: string (required, enum: CURRENT_STATUSES)
+//      - Plus optional JobRecord strings, numbers, booleans, quotationItems (list <= 500),
+//        wcrAttachments (list <= 30), timeline (list <= 500), quotationTerms (map <= 20 keys),
+//        and sync metadata (createdAt, updatedAt, createdBy, updatedBy, uid).
+//
+// 3. Collection: crm_customers
+//    Document ID: {docId}
+//    Purpose: Shared Customer & Branch master records.
+//    Fields:
+//      - customerId: string (required, 1..64 chars)
+//      - customerName: string (required, 1..200 chars)
+//      - branchName: string (optional, <= 200 chars)
+//      - clientName, branchCode, address, city, state, clientSpoc, contactPhone,
+//        siteContactPerson, siteContactNumber, email, gstin, remarks (optional strings)
+//      - Sync metadata: id, createdAt, updatedAt, createdBy, updatedBy, uid
+//
+// 4. Collection: crm_saved_outputs
+//    Document ID: {docId} (Output ID, e.g. OUT-...)
+//    Purpose: Persistent Saved Outputs Vault (PDF/XLSX/CSV base64 artifacts).
+//    Fields:
+//      - id: string (required, 1..128 chars, immutable on update)
+//      - title: string (required, 1..300 chars)
+//      - fileName: string (required, 1..300 chars)
+//      - mimeType: string (required, 1..128 chars)
+//      - format: string (required, enum: PDF | XLSX | CSV)
+//      - category: string (required, enum: SavedOutputCategory)
+//      - sizeBytes: number (required, >= 0)
+//      - contentBase64: string (required, 1..1000000 chars)
+//      - masterId, quotationNo, clientName, recipientEmail (optional strings)
+//      - createdAt, updatedAt, createdBy, updatedBy, uid (optional)
+//
+// 5. Collection: crm_pd_tickets
+//    Document ID: {docId} (Ticket ID, e.g. RW-2026-001)
+//    Purpose: Payment Distribution ticket master records.
+//    Fields:
+//      - ticketId: string (required, 1..64 chars)
+//      - client: string (required, 1..200 chars)
+//      - approvalAmount: number (required, >= 0)
+//      - callStatus: string (required, enum: Open | In Progress | Pending Approval | Pending | Done)
+//      - ticketDate, branchName, branchCode, branchAddress, complaintDetails,
+//        clientApprovalRef, remarks (optional strings)
+//      - id, createdAt, updatedAt, createdBy, updatedBy, uid (optional)
+//
+// 6. Collection: crm_pd_expenses
+//    Document ID: {docId} (Expense ID, e.g. EXP-...)
+//    Purpose: Payment Distribution expense register & voucher records.
+//    Fields:
+//      - id: string (required, 1..128 chars, immutable on update)
+//      - ticketId: string (required, 1..64 chars)
+//      - amount: number (required, >= 0)
+//      - status: string (required, enum: Paid | Pending)
+//      - fundTransferDate, client, branchName, branchCode, expenseHead, description,
+//        paidToVendor, paymentMode, paymentReference, billProofName, paidBy,
+//        voucherNo, remarks, preparedBy, approvedBy (optional strings)
+//      - billProofData: string (optional, <= 1000000 chars)
+//      - createdAt, updatedAt, createdBy, updatedBy, uid (optional)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isSuperAdmin() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/crm_users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/crm_users/$(request.auth.uid)).data.role == 'SUPER_ADMIN';
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isNumeric(val) {
+      return val is int || val is float;
+    }
+
+    function isOptionalNumber(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isNumeric(data[field]);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is bool);
+    }
+
+    function isOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isOptionalMap(data, field, maxKeys) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is map && data[field].keys().size() <= maxKeys);
+    }
+
+    function isOptionalTimestampOrString(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is timestamp ||
+        (data[field] is string && data[field].size() <= 64);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() <= 1024 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update)
+    // ===============================================================
+
+    function isValidUserProfile(data) {
+      return hasRequiredFields(data, ['role']) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'uid', 'name', 'displayName', 'email', 'role',
+          'roleTitle', 'avatarText', 'photoURL', 'provider',
+          'isActive', 'createdAt', 'updatedAt', 'lastLoginAt'
+        ]) &&
+        data.role in ['SUPER_ADMIN', 'OPS_MANAGER', 'FIELD_ENGINEER', 'ACCOUNTS'] &&
+        isOptionalString(data, 'id', 128) &&
+        isOptionalString(data, 'uid', 128) &&
+        isOptionalString(data, 'name', 120) &&
+        isOptionalString(data, 'displayName', 120) &&
+        (!('email' in data) || data.email == null || data.email == '' || isValidEmail(data.email)) &&
+        isOptionalString(data, 'roleTitle', 100) &&
+        isOptionalString(data, 'avatarText', 16) &&
+        (!('photoURL' in data) || data.photoURL == null || data.photoURL == '' || isValidUrl(data.photoURL)) &&
+        isOptionalString(data, 'provider', 40) &&
+        isOptionalBool(data, 'isActive') &&
+        isOptionalTimestampOrString(data, 'createdAt') &&
+        isOptionalTimestampOrString(data, 'updatedAt') &&
+        isOptionalTimestampOrString(data, 'lastLoginAt');
+    }
+
+    function isValidJobCore(data) {
+      return hasRequiredFields(data, ['masterId', 'customerName', 'branchName', 'currentStatus']) &&
+        hasOnlyAllowedFields(data, [
+          'masterId', 'date', 'customerName', 'branchName', 'branchCode', 'cityState',
+          'serviceType', 'requirement', 'priority', 'assignedTo', 'clientSpoc', 'contactPhone',
+          'currentStatus', 'quotationNo', 'quotationDate', 'quotationAmount', 'approvalStatus',
+          'approvedAmount', 'approvalDate', 'poNo', 'poDate', 'poAmount', 'workStatus',
+          'plannedDate', 'completionDate', 'wcrNo', 'wcrStatus', 'wcrRemarks',
+          'wcrAuthorizedSignatory', 'wcrAttachments', 'timeline', 'invoiceNo', 'invoiceDate',
+          'invoiceAmount', 'receivedAmount', 'paymentDate', 'paymentStatus', 'balanceAmount',
+          'closureDate', 'finalStatus', 'remarks', 'customerId', 'clientName', 'bankCompanyName',
+          'branchAddress', 'workGivenBy', 'siteContactPerson', 'siteContactNumber', 'region',
+          'state', 'callReceivedDate', 'ageing', 'verbalApprovalStatus', 'mailApprovalStatus',
+          'wcrDate', 'billingMonth', 'basicAmount', 'gstAmount', 'netProfit', 'renoPercent',
+          'billStatus', 'advanceAmount', 'renoworldRemarks', 'partnerName', 'partnerContactNo',
+          'accountManager', 'workDescriptionSummary', 'quotationItems', 'gstType', 'roundOff',
+          'quotationTerms', 'quotationValidity', 'quotationStatus', 'poStatus', 'siteVisitDate',
+          'technicianName', 'actualExpense', 'isConsolidated', 'paymentMode', 'utrReference',
+          'updatedOn', 'updatedStage', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'uid'
+        ]) &&
+        isNonEmptyString(data.masterId, 64) &&
+        isNonEmptyString(data.customerName, 200) &&
+        isNonEmptyString(data.branchName, 200) &&
+        data.currentStatus in [
+          'New', 'Quotation Sent', 'Approval Pending', 'Approved',
+          'PO Received', 'Work In Progress', 'Completed', 'Invoice Raised',
+          'Part Payment', 'Payment Received', 'Closed', 'Cancelled'
+        ] &&
+        isOptionalString(data, 'requirement', 5000) &&
+        isOptionalString(data, 'quotationNo', 64) &&
+        isOptionalString(data, 'poNo', 64) &&
+        isOptionalString(data, 'wcrNo', 64) &&
+        isOptionalString(data, 'invoiceNo', 64) &&
+        isOptionalString(data, 'remarks', 5000) &&
+        isOptionalString(data, 'wcrRemarks', 5000) &&
+        isOptionalString(data, 'renoworldRemarks', 5000) &&
+        isOptionalList(data, 'wcrAttachments', 30) &&
+        isOptionalList(data, 'timeline', 500) &&
+        isOptionalList(data, 'quotationItems', 500) &&
+        isOptionalMap(data, 'quotationTerms', 20);
+    }
+
+    function isValidJobFinancials(data) {
+      return isOptionalNumber(data, 'quotationAmount') &&
+        isOptionalNumber(data, 'approvedAmount') &&
+        isOptionalNumber(data, 'poAmount') &&
+        isOptionalNumber(data, 'invoiceAmount') &&
+        isOptionalNumber(data, 'receivedAmount') &&
+        isOptionalNumber(data, 'balanceAmount') &&
+        isOptionalNumber(data, 'basicAmount') &&
+        isOptionalNumber(data, 'gstAmount') &&
+        isOptionalNumber(data, 'netProfit') &&
+        isOptionalNumber(data, 'renoPercent') &&
+        isOptionalNumber(data, 'advanceAmount') &&
+        isOptionalNumber(data, 'actualExpense') &&
+        isOptionalNumber(data, 'roundOff') &&
+        isOptionalBool(data, 'isConsolidated');
+    }
+
+    function isValidJob(data) {
+      return isValidJobCore(data) &&
+        isValidJobFinancials(data);
+    }
+
+    function isValidCustomer(data) {
+      return hasRequiredFields(data, ['customerId', 'customerName']) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'customerId', 'clientName', 'customerName', 'branchCode', 'branchName',
+          'address', 'city', 'state', 'clientSpoc', 'contactPhone',
+          'siteContactPerson', 'siteContactNumber', 'email', 'gstin', 'remarks',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'uid'
+        ]) &&
+        isNonEmptyString(data.customerId, 64) &&
+        isNonEmptyString(data.customerName, 200) &&
+        isOptionalString(data, 'id', 128) &&
+        isOptionalString(data, 'clientName', 200) &&
+        isOptionalString(data, 'branchCode', 64) &&
+        isOptionalString(data, 'branchName', 200) &&
+        isOptionalString(data, 'address', 1000) &&
+        isOptionalString(data, 'city', 120) &&
+        isOptionalString(data, 'state', 120) &&
+        isOptionalString(data, 'clientSpoc', 150) &&
+        isOptionalString(data, 'contactPhone', 64) &&
+        isOptionalString(data, 'siteContactPerson', 150) &&
+        isOptionalString(data, 'siteContactNumber', 64) &&
+        isOptionalString(data, 'email', 254) &&
+        isOptionalString(data, 'gstin', 32) &&
+        isOptionalString(data, 'remarks', 5000) &&
+        isOptionalTimestampOrString(data, 'createdAt') &&
+        isOptionalTimestampOrString(data, 'updatedAt') &&
+        isOptionalString(data, 'createdBy', 128) &&
+        isOptionalString(data, 'updatedBy', 128) &&
+        isOptionalString(data, 'uid', 128);
+    }
+
+    function isValidSavedOutput(data) {
+      return hasRequiredFields(data, [
+          'id', 'title', 'fileName', 'mimeType', 'format', 'category', 'sizeBytes', 'contentBase64'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'title', 'fileName', 'mimeType', 'format', 'category',
+          'masterId', 'quotationNo', 'clientName', 'recipientEmail',
+          'createdAt', 'sizeBytes', 'contentBase64',
+          'updatedAt', 'createdBy', 'updatedBy', 'uid'
+        ]) &&
+        isNonEmptyString(data.id, 128) &&
+        isNonEmptyString(data.title, 300) &&
+        isNonEmptyString(data.fileName, 300) &&
+        isNonEmptyString(data.mimeType, 128) &&
+        data.format in ['PDF', 'XLSX', 'CSV'] &&
+        data.category in [
+          'Quotation', 'WCR Certificate', 'Payment Receipt', 'Voucher',
+          '49-Col Tracker', 'Combined Bundle', 'Master Workbook'
+        ] &&
+        isNumeric(data.sizeBytes) && data.sizeBytes >= 0 &&
+        isNonEmptyString(data.contentBase64, 1000000) &&
+        isOptionalString(data, 'masterId', 64) &&
+        isOptionalString(data, 'quotationNo', 64) &&
+        isOptionalString(data, 'clientName', 200) &&
+        isOptionalString(data, 'recipientEmail', 254) &&
+        isOptionalTimestampOrString(data, 'createdAt') &&
+        isOptionalTimestampOrString(data, 'updatedAt') &&
+        isOptionalString(data, 'createdBy', 128) &&
+        isOptionalString(data, 'updatedBy', 128) &&
+        isOptionalString(data, 'uid', 128);
+    }
+
+    function isValidPdTicket(data) {
+      return hasRequiredFields(data, ['ticketId', 'client', 'approvalAmount', 'callStatus']) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'ticketId', 'ticketDate', 'client', 'branchName', 'branchCode',
+          'branchAddress', 'complaintDetails', 'approvalAmount', 'callStatus',
+          'clientApprovalRef', 'remarks',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'uid'
+        ]) &&
+        isNonEmptyString(data.ticketId, 64) &&
+        isNonEmptyString(data.client, 200) &&
+        isNumeric(data.approvalAmount) && data.approvalAmount >= 0 &&
+        data.callStatus in ['Open', 'In Progress', 'Pending Approval', 'Pending', 'Done'] &&
+        isOptionalString(data, 'id', 128) &&
+        isOptionalString(data, 'ticketDate', 64) &&
+        isOptionalString(data, 'branchName', 200) &&
+        isOptionalString(data, 'branchCode', 64) &&
+        isOptionalString(data, 'branchAddress', 1000) &&
+        isOptionalString(data, 'complaintDetails', 5000) &&
+        isOptionalString(data, 'clientApprovalRef', 200) &&
+        isOptionalString(data, 'remarks', 5000) &&
+        isOptionalTimestampOrString(data, 'createdAt') &&
+        isOptionalTimestampOrString(data, 'updatedAt') &&
+        isOptionalString(data, 'createdBy', 128) &&
+        isOptionalString(data, 'updatedBy', 128) &&
+        isOptionalString(data, 'uid', 128);
+    }
+
+    function isValidPdExpense(data) {
+      return hasRequiredFields(data, ['id', 'ticketId', 'amount', 'status']) &&
+        hasOnlyAllowedFields(data, [
+          'id', 'ticketId', 'fundTransferDate', 'client', 'branchName', 'branchCode',
+          'expenseHead', 'description', 'paidToVendor', 'amount', 'paymentMode',
+          'paymentReference', 'billProofName', 'billProofData', 'paidBy', 'voucherNo',
+          'status', 'remarks', 'preparedBy', 'approvedBy',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'uid'
+        ]) &&
+        isNonEmptyString(data.id, 128) &&
+        isNonEmptyString(data.ticketId, 64) &&
+        isNumeric(data.amount) && data.amount >= 0 &&
+        data.status in ['Paid', 'Pending'] &&
+        isOptionalString(data, 'fundTransferDate', 64) &&
+        isOptionalString(data, 'client', 200) &&
+        isOptionalString(data, 'branchName', 200) &&
+        isOptionalString(data, 'branchCode', 64) &&
+        isOptionalString(data, 'expenseHead', 200) &&
+        isOptionalString(data, 'description', 5000) &&
+        isOptionalString(data, 'paidToVendor', 200) &&
+        isOptionalString(data, 'paymentMode', 32) &&
+        isOptionalString(data, 'paymentReference', 200) &&
+        isOptionalString(data, 'billProofName', 300) &&
+        isOptionalString(data, 'billProofData', 1000000) &&
+        isOptionalString(data, 'paidBy', 150) &&
+        isOptionalString(data, 'voucherNo', 64) &&
+        isOptionalString(data, 'remarks', 5000) &&
+        isOptionalString(data, 'preparedBy', 150) &&
+        isOptionalString(data, 'approvedBy', 150) &&
+        isOptionalTimestampOrString(data, 'createdAt') &&
+        isOptionalTimestampOrString(data, 'updatedAt') &&
+        isOptionalString(data, 'createdBy', 128) &&
+        isOptionalString(data, 'updatedBy', 128) &&
+        isOptionalString(data, 'uid', 128);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Team user profiles: authenticated CRM team members can read roster/roles;
+    // users can create/update their own profile without self-escalating role;
+    // existing SUPER_ADMIN users can update any team member's role.
+    match /crm_users/{uid} {
+      allow read: if isAuthenticated();
+
+      allow create: if (isOwner(uid) || isSuperAdmin()) &&
+                       isValidUserProfile(request.resource.data) &&
+                       (!('uid' in request.resource.data) || request.resource.data.uid == null || request.resource.data.uid == uid);
+
+      allow update: if isValidUserProfile(request.resource.data) &&
+                       (
+                         isSuperAdmin() ||
+                         (
+                           isOwner(uid) &&
+                           (
+                             ('role' in resource.data && request.resource.data.role == resource.data.role) ||
+                             (!('role' in resource.data) && request.resource.data.role != 'SUPER_ADMIN')
+                           )
+                         )
+                       ) &&
+                       (!('uid' in resource.data) || !('uid' in request.resource.data) || request.resource.data.uid == resource.data.uid) &&
+                       (!('createdAt' in resource.data) || !('createdAt' in request.resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // Shared CRM collections (all authenticated Renoworld team members sync in real time)
+    match /crm_jobs/{docId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidJob(request.resource.data);
+      allow update: if isAuthenticated() &&
+                       isValidJob(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['masterId']);
+      allow delete: if isAuthenticated();
+    }
+
+    match /crm_customers/{docId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidCustomer(request.resource.data);
+      allow update: if isAuthenticated() && isValidCustomer(request.resource.data);
+      allow delete: if isAuthenticated();
+    }
+
+    match /crm_saved_outputs/{docId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidSavedOutput(request.resource.data);
+      allow update: if isAuthenticated() &&
+                       isValidSavedOutput(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAuthenticated();
+    }
+
+    match /crm_pd_tickets/{docId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidPdTicket(request.resource.data);
+      allow update: if isAuthenticated() && isValidPdTicket(request.resource.data);
+      allow delete: if isAuthenticated();
+    }
+
+    match /crm_pd_expenses/{docId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidPdExpense(request.resource.data);
+      allow update: if isAuthenticated() &&
+                       isValidPdExpense(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAuthenticated();
+    }
+
+    // Default deny all other collections and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

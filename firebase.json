@@ -1,0 +1,19 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Renoworld Enterprises CRM",
+        "supportEmail": "gauravshri0131@gmail.com",
+        "authorizedRedirectUris": [
+          "https://renoworld-crm.firebaseapp.com/__/auth/handler",
+          "https://renoworld-crm.vercel.app/__/auth/handler"
+        ]
+      }
+    }
+  }
+}
