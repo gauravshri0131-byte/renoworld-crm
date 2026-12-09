@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { DataProvider, useData } from './context/DataContext';
 import { ToastProvider } from './context/ToastContext';
 import { LoginScreen } from './components/auth/LoginScreen';
@@ -22,15 +22,66 @@ import { DEMO_USERS } from './data/mockData';
 import { ROLE_PERMISSIONS } from './utils/rbac';
 import { ShieldAlert, ArrowRight } from 'lucide-react';
 
+const AUTH_STORAGE_KEY = 'renoworld_crm_auth_logged_in_v1';
+const ROLE_STORAGE_KEY = 'renoworld_crm_auth_role_v1';
+const NAV_STORAGE_KEY = 'renoworld_crm_active_nav_v1';
+
+const VALID_NAV_IDS = new Set([
+  'dashboard',
+  'register',
+  'lookup',
+  'quotations',
+  'approvals',
+  'payment_distribution',
+  'work',
+  'wcr',
+  'invoices',
+  'payments',
+  'clients',
+  'client_docs',
+  'outputs',
+]);
+
+function getNavFromHash(): string | null {
+  if (typeof window === 'undefined') return null;
+  const cleaned = window.location.hash.replace(/^#\/?/, '').trim();
+  return VALID_NAV_IDS.has(cleaned) ? cleaned : null;
+}
+
 const AppContent: React.FC = () => {
   const { jobs, kpis, pipelineStageCounts } = useData();
 
-  // Authentication & Role State
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [currentRole, setCurrentRole] = useState<UserRole>('SUPER_ADMIN');
+  // Persistent Authentication & Role State (survives page refresh cleanly)
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(AUTH_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
-  // Navigation State
-  const [activeNav, setActiveNav] = useState('dashboard');
+  const [currentRole, setCurrentRole] = useState<UserRole>(() => {
+    try {
+      const savedRole = localStorage.getItem(ROLE_STORAGE_KEY) as UserRole | null;
+      if (savedRole && DEMO_USERS[savedRole]) return savedRole;
+    } catch {
+      // ignore
+    }
+    return 'SUPER_ADMIN';
+  });
+
+  // Persistent URL-Hash + LocalStorage Navigation State
+  const [activeNav, setActiveNav] = useState<string>(() => {
+    const hashNav = getNavFromHash();
+    if (hashNav) return hashNav;
+    try {
+      const savedNav = localStorage.getItem(NAV_STORAGE_KEY);
+      if (savedNav && VALID_NAV_IDS.has(savedNav)) return savedNav;
+    } catch {
+      // ignore
+    }
+    return 'dashboard';
+  });
   const [clientDocsSearchQuery, setClientDocsSearchQuery] = useState('');
 
   // 360° Drawer State
@@ -41,16 +92,92 @@ const AppContent: React.FC = () => {
   const currentUser = DEMO_USERS[currentRole] || DEMO_USERS.SUPER_ADMIN;
   const permissions = ROLE_PERMISSIONS[currentRole] || ROLE_PERMISSIONS.SUPER_ADMIN;
 
+  // Navigate helper that records module history so browser Back steps between modules (never back to login!)
+  const navigateTo = useCallback((navId: string, replace = false) => {
+    if (!VALID_NAV_IDS.has(navId)) return;
+    setActiveNav(navId);
+    try {
+      localStorage.setItem(NAV_STORAGE_KEY, navId);
+    } catch {
+      // ignore
+    }
+    const targetHash = `#/${navId}`;
+    if (window.location.hash !== targetHash) {
+      if (replace) {
+        window.history.replaceState({ nav: navId }, '', targetHash);
+      } else {
+        window.history.pushState({ nav: navId }, '', targetHash);
+      }
+    }
+  }, []);
+
+  // Ensure initial logged-in URL hash & guard history entry on mount / refresh
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    const hashNav = getNavFromHash();
+    const initialNav = hashNav || activeNav || permissions.defaultLanding || 'dashboard';
+    if (!hashNav) {
+      window.history.replaceState({ nav: initialNav, crmRoot: true }, '', `#/${initialNav}`);
+    } else if (!window.history.state?.nav) {
+      window.history.replaceState({ nav: initialNav, crmRoot: true }, '', `#/${initialNav}`);
+    }
+  }, [isLoggedIn]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Handle Browser Back / Forward ("undo arrow on the tab") without ever leaving CRM or logging out
+  useEffect(() => {
+    const handlePopState = (e: PopStateEvent) => {
+      if (!isLoggedIn) return;
+      const targetNav = e.state?.nav || getNavFromHash();
+      if (targetNav && VALID_NAV_IDS.has(targetNav)) {
+        setActiveNav(targetNav);
+        try {
+          localStorage.setItem(NAV_STORAGE_KEY, targetNav);
+        } catch {
+          // ignore
+        }
+      } else {
+        // Reached root of history while logged in — clamp to current module instead of leaving/logging out
+        const fallbackNav = activeNav || permissions.defaultLanding || 'dashboard';
+        window.history.pushState({ nav: fallbackNav, crmRoot: true }, '', `#/${fallbackNav}`);
+        setActiveNav(fallbackNav);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [isLoggedIn, activeNav, permissions.defaultLanding]);
+
   const handleLogin = (role: UserRole) => {
     setCurrentRole(role);
     setIsLoggedIn(true);
+    try {
+      localStorage.setItem(AUTH_STORAGE_KEY, 'true');
+      localStorage.setItem(ROLE_STORAGE_KEY, role);
+    } catch {
+      // ignore
+    }
     const landing = ROLE_PERMISSIONS[role]?.defaultLanding || 'dashboard';
+    // Anchor root history + push landing so browser Back button stays inside the CRM portal
+    window.history.replaceState({ nav: landing, crmRoot: true }, '', `#/${landing}`);
+    window.history.pushState({ nav: landing }, '', `#/${landing}`);
     setActiveNav(landing);
+    try {
+      localStorage.setItem(NAV_STORAGE_KEY, landing);
+    } catch {
+      // ignore
+    }
   };
 
   const handleLogout = () => {
     setIsLoggedIn(false);
     setIsDrawerOpen(false);
+    try {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      localStorage.removeItem(NAV_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    window.history.replaceState(null, '', window.location.pathname);
   };
 
   const handleSelectJob = (job: JobRecord) => {
@@ -90,12 +217,17 @@ const AppContent: React.FC = () => {
     <>
       <AppShell
         activeNav={activeNav}
-        onNavigate={setActiveNav}
+        onNavigate={(navId) => navigateTo(navId)}
         currentUser={currentUser}
         onSwitchRole={(newRole) => {
           setCurrentRole(newRole);
+          try {
+            localStorage.setItem(ROLE_STORAGE_KEY, newRole);
+          } catch {
+            // ignore
+          }
           const landing = ROLE_PERMISSIONS[newRole]?.defaultLanding || 'dashboard';
-          setActiveNav(landing);
+          navigateTo(landing);
         }}
         onLogout={handleLogout}
         jobs={jobs}
@@ -115,7 +247,7 @@ const AppContent: React.FC = () => {
               </p>
             </div>
             <button
-              onClick={() => setActiveNav(permissions.defaultLanding)}
+              onClick={() => navigateTo(permissions.defaultLanding)}
               className="inline-flex items-center gap-2 px-4 py-2 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition cursor-pointer"
             >
               <span>Return to {navTitles[permissions.defaultLanding] || permissions.defaultLanding}</span>
@@ -131,7 +263,7 @@ const AppContent: React.FC = () => {
                 pipelineStageCounts={pipelineStageCounts}
                 canViewFinancialTotals={permissions.canViewFinancialTotals}
                 onSelectJob={handleSelectJob}
-                onNavigateToRegister={() => setActiveNav('register')}
+                onNavigateToRegister={() => navigateTo('register')}
               />
             )}
 
@@ -195,7 +327,7 @@ const AppContent: React.FC = () => {
                 canEditClients={currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'OPS_MANAGER'}
                 onViewClientDocs={(clientName) => {
                   setClientDocsSearchQuery(clientName);
-                  setActiveNav('client_docs');
+                  navigateTo('client_docs');
                 }}
               />
             )}
