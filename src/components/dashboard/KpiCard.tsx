@@ -7,6 +7,8 @@ interface KpiCardProps {
   icon: React.ReactNode;
   iconBgColor?: string;
   isAmberHighlight?: boolean;
+  isActive?: boolean;
+  onClick?: () => void;
   hasDropdown?: boolean;
   onDropdownClick?: () => void;
 }
@@ -17,15 +19,34 @@ export const KpiCard: React.FC<KpiCardProps> = ({
   icon,
   iconBgColor = 'bg-slate-100',
   isAmberHighlight = false,
+  isActive = false,
+  onClick,
   hasDropdown = false,
   onDropdownClick,
 }) => {
   return (
     <div
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
       className={`rounded-2xl p-5 border transition-all duration-200 ${
+        onClick ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-md' : ''
+      } ${
         isAmberHighlight
-          ? 'bg-[#FEF3C7] border-[#F59E0B] shadow-sm hover:shadow-md'
-          : 'bg-white border-[#E2E8F0] shadow-subtle hover:border-slate-300'
+          ? `bg-[#FEF3C7] border-[#F59E0B] shadow-sm ${isActive ? 'ring-2 ring-amber-600' : ''}`
+          : `bg-white border-[#E2E8F0] shadow-subtle hover:border-slate-300 ${
+              isActive ? 'ring-2 ring-slate-900 border-slate-900' : ''
+            }`
       }`}
     >
       <div className="flex items-center justify-between">
@@ -41,8 +62,13 @@ export const KpiCard: React.FC<KpiCardProps> = ({
         {/* Optional View All / Dropdown */}
         {hasDropdown && (
           <button
-            onClick={onDropdownClick}
-            className="flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-900 transition"
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onDropdownClick) onDropdownClick();
+              else if (onClick) onClick();
+            }}
+            className="flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-900 transition cursor-pointer"
           >
             <span>view all</span>
             <ChevronDown className="w-3 h-3" />
@@ -65,6 +91,15 @@ export const KpiCard: React.FC<KpiCardProps> = ({
         >
           {value}
         </p>
+        {onClick && (
+          <p
+            className={`text-[10px] mt-1.5 font-medium ${
+              isAmberHighlight ? 'text-amber-800/80' : 'text-slate-400'
+            }`}
+          >
+            Click to view full details →
+          </p>
+        )}
       </div>
     </div>
   );
