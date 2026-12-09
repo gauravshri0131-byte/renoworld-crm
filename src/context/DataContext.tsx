@@ -17,6 +17,10 @@ import {
   SavedOutputRecord,
   SavedOutputFormat,
   SavedOutputCategory,
+  WcrAttachment,
+  LifecycleTimelineEvent,
+  PaymentDistTicket,
+  PaymentDistExpense,
 } from '../types';
 import {
   calculateJobDerivedFields,
@@ -26,6 +30,27 @@ const JOBS_STORAGE_KEY = 'renoworld_crm_jobs_prod_v1';
 const CUSTOMERS_STORAGE_KEY = 'renoworld_crm_customers_prod_v1';
 const BLANK_MODE_KEY = 'renoworld_crm_blank_mode_prod_v1';
 const SAVED_OUTPUTS_STORAGE_KEY = 'renoworld_crm_saved_outputs_prod_v1';
+const PD_TICKETS_STORAGE_KEY = 'renoworld_crm_pd_tickets_v1';
+const PD_EXPENSES_STORAGE_KEY = 'renoworld_crm_pd_expenses_v1';
+
+function appendTimelineEvents(
+  existing: LifecycleTimelineEvent[] | undefined,
+  newEvents: Omit<LifecycleTimelineEvent, 'id' | 'recordedAt'>[]
+): LifecycleTimelineEvent[] {
+  const base = [...(existing || [])];
+  const nowIso = new Date().toISOString();
+  newEvents.forEach((ev, idx) => {
+    base.push({
+      id: `TL-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+      stage: ev.stage,
+      date: ev.date || nowIso.split('T')[0],
+      recordedAt: nowIso,
+      details: ev.details,
+      amount: ev.amount,
+    });
+  });
+  return base;
+}
 
 interface DataContextType {
   jobs: JobRecord[];
@@ -74,6 +99,7 @@ interface DataContextType {
 
   saveWcrCertificate: (data: {
     masterId: string;
+    wcrNo?: string;
     wcrDate: string;
     branchCode?: string;
     branchAddress?: string;
@@ -81,8 +107,11 @@ interface DataContextType {
     wcrAuthorizedSignatory?: string;
     wcrStatus: WcrStatus;
     wcrRemarks?: string;
+    wcrAttachments?: WcrAttachment[];
     quotationItems?: QuotationLineItem[];
   }) => void;
+
+  incompleteWcrJob: JobRecord | null;
 
   saveApprovalPo: (data: {
     masterId: string;
@@ -110,6 +139,7 @@ interface DataContextType {
     wcrDate?: string;
     workStatus: WorkStatus;
     wcrStatus: WcrStatus;
+    wcrAttachments?: WcrAttachment[];
     actualExpense?: number;
     remarks?: string;
   }) => void;
@@ -153,6 +183,20 @@ interface DataContextType {
   }) => SavedOutputRecord;
   deleteSavedOutput: (id: string) => void;
   deleteMultipleSavedOutputs: (ids: string[]) => void;
+
+  // Payment Distribution Module (Ticket Master, Expense Register & Vouchers)
+  paymentTickets: PaymentDistTicket[];
+  paymentExpenses: PaymentDistExpense[];
+  generateNextTicketId: () => string;
+  generateNextVoucherNo: () => string;
+  addPaymentTicket: (ticket: PaymentDistTicket) => void;
+  updatePaymentTicket: (ticketId: string, updates: Partial<PaymentDistTicket>) => void;
+  deletePaymentTicket: (ticketId: string) => void;
+  addPaymentExpense: (
+    expense: Omit<PaymentDistExpense, 'id' | 'voucherNo'> & { voucherNo?: string }
+  ) => PaymentDistExpense;
+  updatePaymentExpense: (id: string, updates: Partial<PaymentDistExpense>) => void;
+  deletePaymentExpense: (id: string) => void;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -228,6 +272,49 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.error('Failed to save outputs to localStorage (quota check)', e);
     }
   }, [savedOutputs]);
+
+  // Payment Distribution state (strictly empty until entered by user; no auto-filled amounts)
+  const [paymentTickets, setPaymentTickets] = useState<PaymentDistTicket[]>(() => {
+    try {
+      const saved = localStorage.getItem(PD_TICKETS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [paymentExpenses, setPaymentExpenses] = useState<PaymentDistExpense[]>(() => {
+    try {
+      const saved = localStorage.getItem(PD_EXPENSES_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PD_TICKETS_STORAGE_KEY, JSON.stringify(paymentTickets));
+    } catch {
+      // ignore
+    }
+  }, [paymentTickets]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PD_EXPENSES_STORAGE_KEY, JSON.stringify(paymentExpenses));
+    } catch {
+      // ignore
+    }
+  }, [paymentExpenses]);
 
   const saveOutputToVault = (input: {
     title: string;
@@ -428,9 +515,28 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const derived = calculateJobDerivedFields(jobData);
 
+    const initialTimeline: Omit<LifecycleTimelineEvent, 'id' | 'recordedAt'>[] = [
+      {
+        stage: 'Job Created',
+        date: jobData.date,
+        details: `Master ID ${masterId} logged (${jobData.customerName} — ${jobData.branchName})`,
+      },
+    ];
+    if (jobData.quotationNo) {
+      initialTimeline.push({
+        stage: 'Quotation Created',
+        date: jobData.quotationDate || jobData.date,
+        details: `Quote & WCR No. ${jobData.quotationNo} auto-generated`,
+        amount: jobData.quotationAmount,
+      });
+    }
+
     const newJob: JobRecord = {
       ...jobData,
       masterId,
+      wcrNo: jobData.wcrNo || (jobData.quotationNo ? jobData.quotationNo : undefined),
+      wcrStatus: jobData.wcrStatus || 'No',
+      timeline: appendTimelineEvents(jobData.timeline, initialTimeline),
       clientName: jobData.clientName || 'Direct',
       bankCompanyName: jobData.bankCompanyName || jobData.customerName,
       callReceivedDate: jobData.callReceivedDate || jobData.date,
@@ -533,11 +639,38 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           (job.currentStatus === 'New' || job.currentStatus === 'Quotation Sent')
         ) {
           nextStatus = 'Approved';
+        } else if (data.quotationStatus === 'Rejected') {
+          nextStatus = 'Cancelled';
+        }
+
+        const isModifyingExisting = Boolean(job.quotationNo && job.quotationNo.trim().length > 0);
+        const tlEvents: Omit<LifecycleTimelineEvent, 'id' | 'recordedAt'>[] = [
+          {
+            stage: isModifyingExisting ? 'Quotation Modified' : 'Quotation Created',
+            date: data.quotationDate,
+            details: `${isModifyingExisting ? 'Updated' : 'Created'} Quote & WCR ${data.quotationNo} (Status: ${data.quotationStatus})`,
+            amount: data.quotationAmount,
+          },
+        ];
+        if (data.quotationStatus === 'Accepted' && job.quotationStatus !== 'Accepted') {
+          tlEvents.push({
+            stage: 'Quotation Approved',
+            date: data.quotationDate,
+            details: `Quotation ${data.quotationNo} accepted`,
+            amount: data.quotationAmount,
+          });
+        } else if (data.quotationStatus === 'Rejected' && job.quotationStatus !== 'Rejected') {
+          tlEvents.push({
+            stage: 'Quotation Rejected',
+            date: data.quotationDate,
+            details: data.remarks || `Quotation ${data.quotationNo} rejected`,
+          });
         }
 
         const merged: JobRecord = {
           ...job,
           quotationNo: data.quotationNo,
+          wcrNo: data.quotationNo,
           quotationDate: data.quotationDate,
           branchCode: data.branchCode !== undefined ? data.branchCode : job.branchCode,
           quotationAmount: data.quotationAmount,
@@ -556,6 +689,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           quotationTerms: data.quotationTerms || job.quotationTerms,
           currentStatus: nextStatus,
           remarks: data.remarks || job.remarks,
+          timeline: appendTimelineEvents(job.timeline, tlEvents),
           updatedOn: 'Quotation Updated',
         };
 
@@ -568,6 +702,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // 1B. Dedicated WCR Certificates Sync Action
   const saveWcrCertificate = (data: {
     masterId: string;
+    wcrNo?: string;
     wcrDate: string;
     branchCode?: string;
     branchAddress?: string;
@@ -575,6 +710,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     wcrAuthorizedSignatory?: string;
     wcrStatus: WcrStatus;
     wcrRemarks?: string;
+    wcrAttachments?: WcrAttachment[];
     quotationItems?: QuotationLineItem[];
   }) => {
     setJobs((prev) =>
@@ -589,8 +725,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ? 'Completed'
             : job.currentStatus;
 
+        const effectiveWcrNo = data.wcrNo || job.wcrNo || job.quotationNo || job.masterId;
+        const tlEvents: Omit<LifecycleTimelineEvent, 'id' | 'recordedAt'>[] = [];
+        if (data.wcrStatus === 'Yes' && job.wcrStatus !== 'Yes') {
+          tlEvents.push({
+            stage: 'WCR Completed',
+            date: data.wcrDate,
+            details: `WCR ${effectiveWcrNo} verified & completed (${data.wcrAttachments?.length || job.wcrAttachments?.length || 0} attachments)`,
+          });
+        }
+
         const merged: JobRecord = {
           ...job,
+          wcrNo: effectiveWcrNo,
           wcrDate: data.wcrDate,
           branchCode: data.branchCode !== undefined ? data.branchCode : job.branchCode,
           branchAddress: data.branchAddress !== undefined ? data.branchAddress : job.branchAddress,
@@ -603,8 +750,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           wcrStatus: data.wcrStatus,
           workStatus: data.wcrStatus === 'Yes' ? 'Completed' : job.workStatus,
           wcrRemarks: data.wcrRemarks !== undefined ? data.wcrRemarks : job.wcrRemarks,
+          wcrAttachments: data.wcrAttachments !== undefined ? data.wcrAttachments : job.wcrAttachments,
           quotationItems: data.quotationItems !== undefined ? data.quotationItems : job.quotationItems,
           currentStatus: nextStatus,
+          timeline: tlEvents.length > 0 ? appendTimelineEvents(job.timeline, tlEvents) : job.timeline,
           updatedOn: 'WCR Certificate Updated',
         };
 
@@ -633,10 +782,45 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (job.masterId !== data.masterId) return job;
 
         let nextStatus: PipelineStatus = job.currentStatus;
-        if (data.poStatus === 'Received' || Boolean(data.poNo && data.poNo.trim())) {
+        if (data.approvalStatus === 'Rejected') {
+          nextStatus = 'Cancelled';
+        } else if (data.poStatus === 'Received' || Boolean(data.poNo && data.poNo.trim())) {
           nextStatus = 'PO Received';
         } else if (data.approvalStatus === 'Approved') {
           nextStatus = 'Approved';
+        } else if (data.approvalStatus === 'Pending') {
+          nextStatus = 'Approval Pending';
+        }
+
+        const tlEvents: Omit<LifecycleTimelineEvent, 'id' | 'recordedAt'>[] = [];
+        if (data.approvalStatus === 'Approved') {
+          tlEvents.push({
+            stage: 'Quotation Approved',
+            date: data.approvalDate,
+            amount: data.approvedAmount,
+            details: `Approved (Verbal: ${data.verbalApprovalStatus || 'NA'}, Mail: ${data.mailApprovalStatus || 'NA'})${data.remarks ? ` — ${data.remarks}` : ''}`,
+          });
+        } else if (data.approvalStatus === 'Rejected') {
+          tlEvents.push({
+            stage: 'Quotation Rejected',
+            date: data.approvalDate,
+            details: data.remarks || 'Quotation marked Rejected',
+          });
+        } else if (data.approvalStatus === 'Pending') {
+          tlEvents.push({
+            stage: 'Quotation Modified',
+            date: data.approvalDate,
+            amount: data.approvedAmount,
+            details: `Approval status pending / modified${data.remarks ? ` — ${data.remarks}` : ''}`,
+          });
+        }
+        if (data.approvalStatus !== 'Rejected' && (data.poStatus === 'Received' || Boolean(data.poNo && data.poNo.trim()))) {
+          tlEvents.push({
+            stage: 'PO Received',
+            date: data.poDate || data.approvalDate,
+            amount: data.poAmount,
+            details: `PO No: ${data.poNo || 'Received'}`,
+          });
         }
 
         const merged: JobRecord = {
@@ -653,6 +837,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           poStatus: data.poStatus,
           currentStatus: nextStatus,
           remarks: data.remarks || job.remarks,
+          timeline: appendTimelineEvents(job.timeline, tlEvents),
           updatedOn: 'PO/Approval Synced',
         };
 
@@ -662,7 +847,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
-  // 3. Work Execution & WCR Module Sync Action (with Partner & WCR Date)
+  // 3. Work Execution & WCR Module Sync Action (with Partner, WCR Date & Attachments)
   const saveWorkExecution = (data: {
     masterId: string;
     assignedTo?: string;
@@ -675,6 +860,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     wcrDate?: string;
     workStatus: WorkStatus;
     wcrStatus: WcrStatus;
+    wcrAttachments?: WcrAttachment[];
     actualExpense?: number;
     remarks?: string;
   }) => {
@@ -690,9 +876,34 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         const partner = data.partnerName || data.technicianName || job.partnerName || job.technicianName;
+        const effectiveWcrDate = data.wcrDate || job.wcrDate;
+        const tlEvents: Omit<LifecycleTimelineEvent, 'id' | 'recordedAt'>[] = [];
+
+        if (data.workStatus === 'In Progress' && job.workStatus !== 'In Progress') {
+          tlEvents.push({
+            stage: 'Work In Progress',
+            date: data.siteVisitDate || data.plannedDate || '',
+            details: `Work started (${partner || 'Field Team'})`,
+          });
+        }
+        if (data.workStatus === 'Completed' && job.workStatus !== 'Completed') {
+          tlEvents.push({
+            stage: 'Work Completed',
+            date: data.completionDate || effectiveWcrDate || '',
+            details: `Field execution completed${data.remarks ? ` — ${data.remarks}` : ''}`,
+          });
+        }
+        if (data.wcrStatus === 'Yes' && job.wcrStatus !== 'Yes') {
+          tlEvents.push({
+            stage: 'WCR Completed',
+            date: effectiveWcrDate || data.completionDate || '',
+            details: `WCR ${job.wcrNo || job.quotationNo || job.masterId} completed & signed`,
+          });
+        }
 
         const merged: JobRecord = {
           ...job,
+          wcrNo: job.wcrNo || job.quotationNo,
           assignedTo: data.assignedTo || job.assignedTo,
           accountManager: data.assignedTo || job.accountManager || job.assignedTo,
           technicianName: partner,
@@ -701,12 +912,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           siteVisitDate: data.siteVisitDate || job.siteVisitDate,
           plannedDate: data.plannedDate || job.plannedDate,
           completionDate: data.completionDate || job.completionDate,
-          wcrDate: data.wcrDate || (data.wcrStatus === 'Yes' && !job.wcrDate ? data.completionDate || new Date().toISOString().split('T')[0] : job.wcrDate),
+          wcrDate: effectiveWcrDate,
           workStatus: data.workStatus,
           wcrStatus: data.wcrStatus,
+          wcrAttachments: data.wcrAttachments !== undefined ? data.wcrAttachments : job.wcrAttachments,
           actualExpense: data.actualExpense !== undefined ? data.actualExpense : job.actualExpense,
           currentStatus: nextStatus,
           remarks: data.remarks || job.remarks,
+          timeline: tlEvents.length > 0 ? appendTimelineEvents(job.timeline, tlEvents) : job.timeline,
           updatedOn: 'Work Execution Updated',
         };
 
@@ -771,6 +984,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           utrReference: data.utrReference || job.utrReference,
           currentStatus: nextStatus,
           remarks: data.remarks ? `${job.remarks ? job.remarks + ' | ' : ''}${data.remarks}` : job.remarks,
+          timeline: appendTimelineEvents(job.timeline, [
+            {
+              stage: 'Invoice Raised',
+              date: data.invoiceDate,
+              amount: allocatedInv,
+              details: `Invoice ${data.invoiceNo} issued`,
+            },
+          ]),
           updatedOn: 'Invoice Raised',
         };
 
@@ -807,6 +1028,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           nextStatus = 'Part Payment';
         }
 
+        const tlEvents: Omit<LifecycleTimelineEvent, 'id' | 'recordedAt'>[] = [
+          {
+            stage: 'Payment Received',
+            date: data.paymentDate,
+            amount: data.amountReceived,
+            details: `Mode: ${data.mode}${data.utrReference ? ` • Ref: ${data.utrReference}` : ''}`,
+          },
+        ];
+        if (data.isClosed) {
+          tlEvents.push({
+            stage: 'Closed',
+            date: data.paymentDate,
+            details: 'Job formally closed after settlement',
+          });
+        }
+
         const merged: JobRecord = {
           ...job,
           receivedAmount: newRec,
@@ -817,6 +1054,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           currentStatus: nextStatus,
           closureDate: data.isClosed ? data.paymentDate : job.closureDate,
           remarks: data.remarks ? `${job.remarks ? job.remarks + ' | ' : ''}${data.remarks}` : job.remarks,
+          timeline: appendTimelineEvents(job.timeline, tlEvents),
           updatedOn: 'Payment Recorded',
         };
 
@@ -830,10 +1068,100 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const clearAllData = () => {
     setJobs([]);
     setCustomers([]);
+    setPaymentTickets([]);
+    setPaymentExpenses([]);
     localStorage.setItem(BLANK_MODE_KEY, 'true');
     localStorage.removeItem(JOBS_STORAGE_KEY);
     localStorage.removeItem(CUSTOMERS_STORAGE_KEY);
+    localStorage.removeItem(PD_TICKETS_STORAGE_KEY);
+    localStorage.removeItem(PD_EXPENSES_STORAGE_KEY);
   };
+
+  // Payment Distribution CRUD & ID Helpers
+  const generateNextTicketId = (): string => {
+    const year = new Date().getFullYear();
+    let maxSeq = 0;
+    const scan = (id?: string) => {
+      const m = (id || '').trim().toUpperCase().match(/^RW-(\d{4})-(\d+)$/);
+      if (m) {
+        const n = parseInt(m[2], 10);
+        if (n > maxSeq) maxSeq = n;
+      }
+    };
+    paymentTickets.forEach((t) => scan(t.ticketId));
+    paymentExpenses.forEach((e) => scan(e.ticketId));
+    return `RW-${year}-${String(maxSeq + 1).padStart(3, '0')}`;
+  };
+
+  const generateNextVoucherNo = (): string => {
+    let maxSeq = 0;
+    paymentExpenses.forEach((e) => {
+      const m = (e.voucherNo || '').trim().toUpperCase().match(/^RW-(\d+)$/);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > maxSeq) maxSeq = n;
+      }
+    });
+    return `RW-${String(maxSeq + 1).padStart(4, '0')}`;
+  };
+
+  const addPaymentTicket = (ticket: PaymentDistTicket) => {
+    setPaymentTickets((prev) => {
+      const idx = prev.findIndex(
+        (t) => t.ticketId.trim().toUpperCase() === ticket.ticketId.trim().toUpperCase()
+      );
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = ticket;
+        return next;
+      }
+      return [ticket, ...prev];
+    });
+  };
+
+  const updatePaymentTicket = (ticketId: string, updates: Partial<PaymentDistTicket>) => {
+    setPaymentTickets((prev) =>
+      prev.map((t) => (t.ticketId === ticketId ? { ...t, ...updates } : t))
+    );
+  };
+
+  const deletePaymentTicket = (ticketId: string) => {
+    setPaymentTickets((prev) => prev.filter((t) => t.ticketId !== ticketId));
+  };
+
+  const addPaymentExpense = (
+    expense: Omit<PaymentDistExpense, 'id' | 'voucherNo'> & { voucherNo?: string }
+  ): PaymentDistExpense => {
+    const voucherNo = expense.voucherNo?.trim() || generateNextVoucherNo();
+    const record: PaymentDistExpense = {
+      ...expense,
+      id: `EXP-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      voucherNo,
+    };
+    setPaymentExpenses((prev) => [record, ...prev]);
+    return record;
+  };
+
+  const updatePaymentExpense = (id: string, updates: Partial<PaymentDistExpense>) => {
+    setPaymentExpenses((prev) =>
+      prev.map((e) => (e.id === id ? { ...e, ...updates } : e))
+    );
+  };
+
+  const deletePaymentExpense = (id: string) => {
+    setPaymentExpenses((prev) => prev.filter((e) => e.id !== id));
+  };
+
+  // Single-active-WCR lock helper: returns any job whose WCR has started/generated and is NOT yet completed ('Yes')
+  const incompleteWcrJob = useMemo(
+    () =>
+      jobs.find(
+        (j) =>
+          Boolean((j.wcrNo && j.wcrNo.trim()) || (j.quotationNo && j.quotationNo.trim()) || (j.wcrDate && j.wcrDate.trim())) &&
+          j.wcrStatus !== 'Yes'
+      ) || null,
+    [jobs]
+  );
 
   // Reset helper (kept for interface compatibility)
   const resetToDemoData = () => {
@@ -931,6 +1259,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         importData,
         saveQuotation,
         saveWcrCertificate,
+        incompleteWcrJob,
         saveApprovalPo,
         saveWorkExecution,
         createConsolidatedInvoice,
@@ -939,6 +1268,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         saveOutputToVault,
         deleteSavedOutput,
         deleteMultipleSavedOutputs,
+        paymentTickets,
+        paymentExpenses,
+        generateNextTicketId,
+        generateNextVoucherNo,
+        addPaymentTicket,
+        updatePaymentTicket,
+        deletePaymentTicket,
+        addPaymentExpense,
+        updatePaymentExpense,
+        deletePaymentExpense,
       }}
     >
       {children}

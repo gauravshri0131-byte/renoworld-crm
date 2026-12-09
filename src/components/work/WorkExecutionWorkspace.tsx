@@ -12,6 +12,7 @@ import {
   Edit2,
   X,
   Lock,
+  Paperclip,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
@@ -19,11 +20,13 @@ import {
   JobRecord,
   WorkStatus,
   WcrStatus,
+  WcrAttachment,
   WORK_STATUSES,
   WCR_STATUSES,
 } from '../../types';
 import { formatINR } from '../../utils/formatters';
 import { ServicePill } from '../common/ServicePill';
+import { WcrAttachmentsField } from '../wcr/WcrAttachmentsField';
 
 interface WorkExecutionWorkspaceProps {
   onSelectJob: (job: JobRecord) => void;
@@ -51,6 +54,7 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
   const [wcrDate, setWcrDate] = useState('');
   const [workStatus, setWorkStatus] = useState<WorkStatus>('In Progress');
   const [wcrStatus, setWcrStatus] = useState<WcrStatus>('Yes');
+  const [wcrAttachments, setWcrAttachments] = useState<WcrAttachment[]>([]);
   const [actualExpense, setActualExpense] = useState<number>(0);
   const [remarks, setRemarks] = useState('');
 
@@ -73,6 +77,7 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
     setWcrDate(job.wcrDate || '');
     setWorkStatus(job.workStatus || 'In Progress');
     setWcrStatus(job.wcrStatus || 'No');
+    setWcrAttachments(job.wcrAttachments || []);
     setActualExpense(job.actualExpense || 0);
     setRemarks(job.remarks || '');
     setIsModalOpen(true);
@@ -125,6 +130,7 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
       wcrDate,
       workStatus,
       wcrStatus,
+      wcrAttachments,
       actualExpense: Number(actualExpense) || 0,
       remarks,
     });
@@ -293,17 +299,25 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
                           </span>
                         </div>
 
-                        {job.wcrStatus === 'Yes' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <Check className="w-3 h-3" />
-                            Verified
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
-                            <Clock className="w-3 h-3" />
-                            Pending WCR
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5">
+                          {(job.wcrAttachments?.length || 0) > 0 && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                              <Paperclip className="w-2.5 h-2.5" />
+                              {job.wcrAttachments?.length}
+                            </span>
+                          )}
+                          {job.wcrStatus === 'Yes' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <Check className="w-3 h-3" />
+                              Verified
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                              <Clock className="w-3 h-3" />
+                              Pending WCR
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {/* Quick Move Button to Next Column */}
@@ -449,15 +463,23 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
                         </span>
                       </td>
                       <td className="py-3.5 px-4">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold border ${
-                            j.wcrStatus === 'Yes'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : 'bg-amber-50 text-amber-700 border-amber-200'
-                          }`}
-                        >
-                          {j.wcrStatus === 'Yes' ? 'Verified (Yes)' : 'No'}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                              j.wcrStatus === 'Yes'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}
+                          >
+                            {j.wcrStatus === 'Yes' ? 'Verified (Yes)' : 'No'}
+                          </span>
+                          {(j.wcrAttachments?.length || 0) > 0 && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-mono text-[10px]">
+                              <Paperclip className="w-2.5 h-2.5" />
+                              {j.wcrAttachments?.length}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 font-mono font-bold text-slate-900 tabular-nums">
                         {formatINR(j.actualExpense || 0)}
@@ -685,16 +707,15 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Actual Field Expense (INR ₹) <span className="text-rose-500">*</span>
+                      Actual Field Expense (INR ₹)
                     </label>
                     <input
                       type="number"
                       min="0"
-                      value={actualExpense || ''}
-                      onChange={(e) => setActualExpense(Number(e.target.value))}
-                      placeholder="e.g. 12500"
+                      value={actualExpense}
+                      onChange={(e) => setActualExpense(Number(e.target.value) || 0)}
+                      placeholder="0"
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                      required
                     />
                   </div>
 
@@ -720,6 +741,15 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
                       onChange={(e) => setRemarks(e.target.value)}
                       placeholder="e.g. Snags cleared, site handover signed by client SPOC"
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                    />
+                  </div>
+
+                  {/* Attachable PDFs / Photos in Work Execution & WCR */}
+                  <div className="sm:col-span-2">
+                    <WcrAttachmentsField
+                      attachments={wcrAttachments}
+                      onChange={setWcrAttachments}
+                      title="WCR Attachments (Site Photos & Signed WCR PDFs)"
                     />
                   </div>
                 </div>

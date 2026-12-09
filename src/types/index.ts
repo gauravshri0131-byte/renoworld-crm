@@ -95,6 +95,76 @@ export type ApprovalStatus = typeof APPROVAL_STATUSES[number];
 export const PO_STATUSES = ['Pending', 'Received', 'Not Required'] as const;
 export type PoStatus = typeof PO_STATUSES[number];
 
+export interface WcrAttachment {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataBase64: string;
+  uploadedAt: string;
+}
+
+export type LifecycleTimelineEventType =
+  | 'Job Created'
+  | 'Quotation Created'
+  | 'Quotation Modified'
+  | 'Quotation Sent'
+  | 'Quotation Approved'
+  | 'Quotation Rejected'
+  | 'PO Received'
+  | 'Work In Progress'
+  | 'Work Completed'
+  | 'WCR Completed'
+  | 'Invoice Raised'
+  | 'Payment Received'
+  | 'Closed';
+
+export interface LifecycleTimelineEvent {
+  id: string;
+  stage: LifecycleTimelineEventType | string;
+  date: string;
+  recordedAt: string;
+  details?: string;
+  amount?: number;
+}
+
+export interface PaymentDistTicket {
+  ticketId: string;
+  ticketDate: string;
+  client: string;
+  branchName: string;
+  branchCode: string;
+  branchAddress: string;
+  complaintDetails: string;
+  approvalAmount: number; // Manually fillable — never auto-filled
+  callStatus: 'Open' | 'In Progress' | 'Pending Approval' | 'Pending' | 'Done';
+  clientApprovalRef: string;
+  remarks: string;
+}
+
+export interface PaymentDistExpense {
+  id: string;
+  ticketId: string;
+  fundTransferDate: string;
+  client: string;
+  branchName: string;
+  branchCode?: string;
+  expenseHead: string;
+  description: string;
+  paidToVendor: string;
+  amount: number; // Manually fillable — never auto-filled
+  paymentMode: PaymentMode | 'Cash';
+  paymentReference: string;
+  billProofName?: string;
+  billProofData?: string;
+  paidBy: string;
+  voucherNo: string;
+  status: 'Paid' | 'Pending';
+  remarks: string;
+  preparedBy?: string;
+  approvedBy?: string;
+}
+
 export const WORK_STATUSES = [
   'Not Started',
   'Scheduled',
@@ -195,9 +265,12 @@ export interface JobRecord {
   // Col 25: Completion Date
   completionDate?: string;
   // Col 26: WCR Status
+  wcrNo?: string;
   wcrStatus?: WcrStatus;
   wcrRemarks?: string;
   wcrAuthorizedSignatory?: string;
+  wcrAttachments?: WcrAttachment[];
+  timeline?: LifecycleTimelineEvent[];
   // Col 27: Invoice No.
   invoiceNo?: string;
   // Col 28: Invoice Date
@@ -291,6 +364,7 @@ export type SavedOutputCategory =
   | 'Quotation'
   | 'WCR Certificate'
   | 'Payment Receipt'
+  | 'Voucher'
   | '49-Col Tracker'
   | 'Combined Bundle'
   | 'Master Workbook';

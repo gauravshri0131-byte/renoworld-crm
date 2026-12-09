@@ -11,6 +11,9 @@ import {
   ShieldCheck,
   Check,
   Lock,
+  History,
+  XCircle,
+  AlertCircle,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
@@ -41,6 +44,7 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
   const [approvalFilter, setApprovalFilter] = useState<string>('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedMasterId, setSelectedMasterId] = useState('');
+  const [timelineMasterId, setTimelineMasterId] = useState<string>('');
 
   // Form State
   const [approvalStatus, setApprovalStatus] = useState<ApprovalStatus>('Approved');
@@ -61,28 +65,27 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
 
   const handleOpenModal = (targetJob?: JobRecord) => {
     const jobToApprove = targetJob || (jobs.length > 0 ? jobs[0] : null);
-    const nextAutoPo = generateNextPoNo();
     if (jobToApprove) {
       setSelectedMasterId(jobToApprove.masterId);
       setApprovalStatus(jobToApprove.approvalStatus || 'Approved');
       setVerbalApprovalStatus(jobToApprove.verbalApprovalStatus || 'Done');
       setMailApprovalStatus(jobToApprove.mailApprovalStatus || 'Done');
-      setApprovedAmount(jobToApprove.approvedAmount || jobToApprove.quotationAmount || 0);
+      setApprovedAmount(jobToApprove.approvedAmount || 0);
       setApprovalDate(jobToApprove.approvalDate || '');
-      setPoNo(jobToApprove.poNo || nextAutoPo);
+      setPoNo(jobToApprove.poNo || '');
       setPoDate(jobToApprove.poDate || '');
-      setPoAmount(jobToApprove.poAmount || jobToApprove.approvedAmount || jobToApprove.quotationAmount || 0);
-      setPoStatus(jobToApprove.poStatus || 'Received');
+      setPoAmount(jobToApprove.poAmount || 0);
+      setPoStatus(jobToApprove.poStatus || 'Pending');
       setRemarks(jobToApprove.remarks || '');
     } else {
       setSelectedMasterId('');
       setApprovalStatus('Approved');
       setApprovedAmount(0);
       setApprovalDate('');
-      setPoNo(nextAutoPo);
+      setPoNo('');
       setPoDate('');
       setPoAmount(0);
-      setPoStatus('Received');
+      setPoStatus('Pending');
       setRemarks('');
     }
     setIsModalOpen(true);
@@ -125,7 +128,9 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
       return;
     }
 
-    if ((poStatus === 'Received' || poNo.trim().length > 0) && !poDate.trim()) {
+    const needsPoDate =
+      approvalStatus !== 'Rejected' && (poStatus === 'Received' || poNo.trim().length > 0);
+    if (needsPoDate && !poDate.trim()) {
       showToast(
         'PO Issue Date Required',
         'Please enter the mandatory PO Issue Date before proceeding.',
@@ -139,18 +144,18 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
       approvalStatus,
       verbalApprovalStatus,
       mailApprovalStatus,
-      approvedAmount: Number(approvedAmount) || 0,
+      approvedAmount: approvalStatus === 'Rejected' ? 0 : Number(approvedAmount) || 0,
       approvalDate,
-      poNo,
-      poDate,
-      poAmount: Number(poAmount) || 0,
-      poStatus,
+      poNo: approvalStatus === 'Rejected' ? '' : poNo,
+      poDate: approvalStatus === 'Rejected' ? '' : poDate,
+      poAmount: approvalStatus === 'Rejected' ? 0 : Number(poAmount) || 0,
+      poStatus: approvalStatus === 'Rejected' ? 'Pending' : poStatus,
       remarks,
     });
 
     showToast(
       'Approval & PO Synchronized',
-      `Job ${selectedMasterId} updated. Status advanced to ${approvalStatus === 'Approved' && poNo ? 'PO Received' : 'Approved'}.`,
+      `Job ${selectedMasterId} updated (${approvalStatus === 'Rejected' ? 'Rejected' : approvalStatus === 'Approved' && poNo ? 'PO Received' : approvalStatus}).`,
       'success'
     );
 
@@ -369,26 +374,44 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-right">
-                      {canManageApprovalsPo ? (
+                      <div className="flex items-center justify-end gap-1.5">
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleOpenModal(j);
+                            setTimelineMasterId(j.masterId);
                           }}
-                          className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-md transition"
-                          title="Record Approval / PO"
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold border transition cursor-pointer ${
+                            timelineMasterId === j.masterId
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                          }`}
+                          title="Inspect Full Approval & Quotation Process Timeline"
                         >
-                          <Edit2 className="w-3.5 h-3.5" />
+                          <History className="w-3 h-3" />
+                          <span>Timeline</span>
                         </button>
-                      ) : (
-                        <Lock className="w-3.5 h-3.5 text-slate-300 ml-auto" />
-                      )}
+                        {canManageApprovalsPo ? (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenModal(j);
+                            }}
+                            className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-md transition cursor-pointer"
+                            title="Record Approval / PO"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : (
+                          <Lock className="w-3.5 h-3.5 text-slate-300 ml-auto" />
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={10} className="py-14 text-center text-xs text-slate-400">
+                  <td colSpan={11} className="py-14 text-center text-xs text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-1.5">
                       <p className="text-sm font-semibold text-slate-700">No approvals or POs recorded yet</p>
                       <p className="text-xs text-slate-400">Click &quot;Record Approval / PO&quot; above to log client authorizations.</p>
@@ -400,6 +423,148 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Full Quotation, Approval, Modification & Completion Process Timeline */}
+      {(() => {
+        const tlJob =
+          jobs.find((j) => j.masterId === timelineMasterId) ||
+          filteredJobs[0] ||
+          null;
+
+        const events = tlJob
+          ? (tlJob.timeline && tlJob.timeline.length > 0
+              ? tlJob.timeline
+              : [
+                  ...(tlJob.date
+                    ? [{ id: 'f-job', stage: 'Job Created', date: tlJob.date, recordedAt: tlJob.date, details: tlJob.requirement }]
+                    : []),
+                  ...(tlJob.quotationNo
+                    ? [{ id: 'f-qtn', stage: 'Quotation Created', date: tlJob.quotationDate || tlJob.date, recordedAt: tlJob.quotationDate || '', details: `Quote ${tlJob.quotationNo}`, amount: tlJob.quotationAmount }]
+                    : []),
+                  ...(tlJob.approvalStatus === 'Approved'
+                    ? [{ id: 'f-app', stage: 'Quotation Approved', date: tlJob.approvalDate || '', recordedAt: tlJob.approvalDate || '', details: 'Approved', amount: tlJob.approvedAmount }]
+                    : tlJob.approvalStatus === 'Rejected'
+                    ? [{ id: 'f-rej', stage: 'Quotation Rejected', date: tlJob.approvalDate || '', recordedAt: tlJob.approvalDate || '', details: 'Rejected' }]
+                    : []),
+                  ...(tlJob.poNo
+                    ? [{ id: 'f-po', stage: 'PO Received', date: tlJob.poDate || '', recordedAt: tlJob.poDate || '', details: `PO No: ${tlJob.poNo}`, amount: tlJob.poAmount }]
+                    : []),
+                  ...(tlJob.wcrStatus === 'Yes' || tlJob.workStatus === 'Completed'
+                    ? [{ id: 'f-wcr', stage: 'WCR Completed', date: tlJob.wcrDate || tlJob.completionDate || '', recordedAt: tlJob.wcrDate || '', details: 'Work & WCR verified' }]
+                    : []),
+                ])
+          : [];
+
+        return (
+          <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 shadow-subtle space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-2">
+                <History className="w-5 h-5 text-indigo-600" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Full Process Timeline (Quotation Approved / Rejected / Modified / Completed)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Audit every lifecycle milestone and approval decision for any Master ID.
+                  </p>
+                </div>
+              </div>
+
+              {jobs.length > 0 && (
+                <select
+                  value={tlJob?.masterId || ''}
+                  onChange={(e) => setTimelineMasterId(e.target.value)}
+                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 max-w-xs"
+                >
+                  {jobs.map((j) => (
+                    <option key={j.masterId} value={j.masterId}>
+                      {j.masterId} — {j.quotationNo || j.customerName}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {!tlJob ? (
+              <p className="text-xs text-slate-400 text-center py-6">
+                No jobs available yet. Once a job or quotation is logged, its complete approval &amp; execution timeline appears here.
+              </p>
+            ) : events.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-6">
+                No timeline events recorded yet for {tlJob.masterId}.
+              </p>
+            ) : (
+              <div className="relative pl-6 border-l-2 border-slate-200 space-y-4">
+                {events.map((ev) => {
+                  const isApproved = ev.stage.includes('Approved') || ev.stage.includes('Completed') || ev.stage.includes('Closed');
+                  const isRejected = ev.stage.includes('Rejected');
+                  const isModified = ev.stage.includes('Modified');
+                  return (
+                    <div key={ev.id} className="relative">
+                      <span
+                        className={`absolute -left-[31px] top-1 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center shadow-xs ${
+                          isRejected
+                            ? 'bg-rose-600'
+                            : isModified
+                            ? 'bg-amber-500'
+                            : isApproved
+                            ? 'bg-emerald-600'
+                            : 'bg-indigo-600'
+                        }`}
+                      >
+                        {isRejected ? (
+                          <XCircle className="w-2.5 h-2.5 text-white" />
+                        ) : isModified ? (
+                          <AlertCircle className="w-2.5 h-2.5 text-white" />
+                        ) : (
+                          <Check className="w-2.5 h-2.5 text-white" />
+                        )}
+                      </span>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                                isRejected
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                  : isModified
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : isApproved
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                              }`}
+                            >
+                              {ev.stage}
+                            </span>
+                            <span className="font-mono text-xs font-bold text-slate-800">
+                              Date: {ev.date || '—'}
+                            </span>
+                          </div>
+                          {ev.details && (
+                            <p className="text-xs text-slate-600 mt-1">{ev.details}</p>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0">
+                          {ev.amount !== undefined && ev.amount > 0 && (
+                            <span className="font-mono text-xs font-bold text-slate-900 block">
+                              {formatINR(ev.amount)}
+                            </span>
+                          )}
+                          {ev.recordedAt && (
+                            <span className="text-[10px] font-mono text-slate-400">
+                              Logged: {new Date(ev.recordedAt).toLocaleString('en-IN')}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Record Approval & PO Modal */}
       {isModalOpen && (
@@ -517,16 +682,16 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Approved Amount (INR ₹) <span className="text-rose-500">*</span>
+                      Approved Amount (INR ₹) {approvalStatus === 'Approved' && <span className="text-rose-500">*</span>}
                     </label>
                     <input
                       type="number"
                       min="0"
                       value={approvedAmount || ''}
                       onChange={(e) => setApprovedAmount(Number(e.target.value))}
-                      placeholder="e.g. 450000"
+                      placeholder="Enter approved amount manually"
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                      required
+                      required={approvalStatus === 'Approved'}
                     />
                   </div>
 
@@ -561,9 +726,18 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Official Client PO Number
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Official Client PO Number
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setPoNo(generateNextPoNo())}
+                        className="text-[10px] font-bold text-indigo-600 hover:underline cursor-pointer"
+                      >
+                        Auto Next
+                      </button>
+                    </div>
                     <input
                       type="text"
                       value={poNo}
@@ -582,20 +756,20 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
                       min="0"
                       value={poAmount || ''}
                       onChange={(e) => setPoAmount(Number(e.target.value))}
-                      placeholder="e.g. 450000"
+                      placeholder="Enter PO amount manually"
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      PO Issue Date {(poStatus === 'Received' || poNo.trim().length > 0) && <span className="text-rose-500">*</span>}
+                      PO Issue Date {approvalStatus !== 'Rejected' && (poStatus === 'Received' || poNo.trim().length > 0) && <span className="text-rose-500">*</span>}
                     </label>
                     <input
                       type="date"
                       value={poDate}
                       onChange={(e) => setPoDate(e.target.value)}
-                      required={poStatus === 'Received' || poNo.trim().length > 0}
+                      required={approvalStatus !== 'Rejected' && (poStatus === 'Received' || poNo.trim().length > 0)}
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                     />
                   </div>

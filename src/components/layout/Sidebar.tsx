@@ -14,9 +14,9 @@ import {
   ShieldCheck,
   Lock,
   X,
-  FolderArchive,
   MapPin,
   ClipboardCheck,
+  Wallet,
 } from 'lucide-react';
 import { Logo } from '../common/Logo';
 import { UserRole, UserProfile } from '../../types';
@@ -50,14 +50,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'register', label: 'Master Register', icon: TableProperties },
     { id: 'lookup', label: 'Master ID Lifecycle Lookup', icon: Search },
     { id: 'quotations', label: 'Quotations', icon: FileText },
-    { id: 'wcr', label: 'WCR Certificates', icon: ClipboardCheck },
-    { id: 'outputs', label: 'Saved Outputs & Email', icon: FolderArchive },
-    { id: 'client_docs', label: 'Client Docs (By State)', icon: MapPin },
     { id: 'approvals', label: 'Approvals & POs', icon: CheckCircle2 },
+    { id: 'payment_distribution', label: 'Payment Distribution', icon: Wallet },
     { id: 'work', label: 'Work Execution & WCR', icon: Briefcase },
+    { id: 'wcr', label: 'WCR Certificates', icon: ClipboardCheck },
     { id: 'invoices', label: 'Invoices & Billing', icon: Receipt },
     { id: 'payments', label: 'Payments & Collections', icon: CreditCard },
     { id: 'clients', label: 'Clients & Branches', icon: Building2 },
+    { id: 'client_docs', label: 'Client Docs (By State)', icon: MapPin },
   ];
 
   const rolesList: { role: UserRole; title: string; badge: string }[] = [

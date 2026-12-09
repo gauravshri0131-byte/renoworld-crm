@@ -91,6 +91,9 @@ export const WcrDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolea
         <div className="sm:col-span-4 print:col-span-4 p-3 flex flex-col justify-center bg-white">
           <p className="text-[11px] font-bold text-slate-600 uppercase">Date DD/MM/YYYY: -</p>
           <p className="font-mono font-bold text-sm text-slate-900 mt-1">{wcrDate}</p>
+          <p className="font-mono text-[11px] font-bold text-teal-800 mt-1">
+            WCR No: {job.wcrNo || job.quotationNo || job.masterId}
+          </p>
         </div>
       </div>
 

@@ -16,6 +16,8 @@ import {
   QuotationLineItem,
   GstType,
   PipelineStatus,
+  PaymentDistTicket,
+  PaymentDistExpense,
 } from '../types';
 import {
   RENOWORLD_COMPANY,
@@ -256,7 +258,7 @@ export function buildWcrRows(job: JobRecord): any[][] {
     ['R&M Work Completion Certificate (WCR)', '', '', '', ''],
     ['.', '', '', '', ''],
     [`Branch Address -${branchAddr}`, '', '', 'Date DD/MM/YYYY: -', ''],
-    [`Branch Code.-${branchCode}`, '', '', wcrDate, ''],
+    [`Branch Code.-${branchCode}`, `WCR No: ${job.wcrNo || job.quotationNo || job.masterId}`, '', wcrDate, ''],
     ['', '', '', '', ''],
     ['S.N', 'Items', '', 'OUM', 'Quantity'],
     ...itemRows,
@@ -1223,4 +1225,140 @@ function emitCsvPayload(
     downloadBase64File(base64, fileName, mimeType);
   }
   return { fileName, mimeType, base64, sizeBytes };
+}
+
+/**
+ * Exports the 4-sheet Payment Distribution Workbook (Dashboard, Ticket Master, Expense Register, Voucher)
+ */
+export function exportPaymentDistributionWorkbook(
+  tickets: PaymentDistTicket[],
+  expenses: PaymentDistExpense[],
+  shouldDownload = true
+): GeneratedFilePayload {
+  const wb = XLSX.utils.book_new();
+
+  const totalApproved = tickets.reduce((s, t) => s + (Number(t.approvalAmount) || 0), 0);
+  const totalActualExpense = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const totalSaving = totalApproved - totalActualExpense;
+  const openTicketsCount = tickets.filter((t) =>
+    ['Open', 'In Progress', 'Pending Approval', 'Pending'].includes(t.callStatus)
+  ).length;
+
+  // 1. Dashboard Sheet
+  const dashRows = [
+    ['RENOWORLD – TICKET & EXPENSE DASHBOARD'],
+    [],
+    ['Total Approved', totalApproved],
+    ['Total Actual Expense', totalActualExpense],
+    ['Total Balance / Saving', totalSaving],
+    ['Total Tickets', tickets.length],
+    ['Open / Pending Tickets', openTicketsCount],
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dashRows), 'Dashboard');
+
+  // 2. Ticket Master Sheet
+  const ticketHeader = [
+    'Ticket ID',
+    'Ticket Date',
+    'Client',
+    'Branch Name',
+    'Branch Code',
+    'Branch Address',
+    'Complaint / Work Details',
+    'Approval Amount',
+    'Total Actual Expense',
+    'Balance / Saving',
+    'Percentage%',
+    'Call Status',
+    'Client Approval Ref',
+    'Remarks',
+  ];
+  const ticketRows = [
+    ticketHeader,
+    ...tickets.map((t) => {
+      const ticketExp = expenses
+        .filter((e) => e.ticketId.trim().toLowerCase() === t.ticketId.trim().toLowerCase())
+        .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      const appAmt = Number(t.approvalAmount) || 0;
+      const bal = appAmt - ticketExp;
+      const pct = appAmt > 0 ? Math.round((bal / appAmt) * 10000) / 100 : 0;
+      return [
+        t.ticketId,
+        t.ticketDate,
+        t.client,
+        t.branchName,
+        t.branchCode,
+        t.branchAddress,
+        t.complaintDetails,
+        appAmt,
+        ticketExp,
+        bal,
+        pct,
+        t.callStatus,
+        t.clientApprovalRef,
+        t.remarks,
+      ];
+    }),
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(ticketRows), 'Ticket Master');
+
+  // 3. Expense Register Sheet
+  const expenseHeader = [
+    'Ticket ID',
+    'Fund Transfer Date',
+    'Client',
+    'Branch Name',
+    'Expense Head',
+    'Description',
+    'Paid To / Vendor',
+    'Amount',
+    'Payment Mode',
+    'Payment Reference',
+    'Bill / Proof',
+    'Paid By',
+    'Voucher No.',
+    'Status',
+    'Remarks',
+  ];
+  const expenseRows = [
+    expenseHeader,
+    ...expenses.map((e) => [
+      e.ticketId,
+      e.fundTransferDate,
+      e.client,
+      e.branchName,
+      e.expenseHead,
+      e.description,
+      e.paidToVendor,
+      Number(e.amount) || 0,
+      e.paymentMode,
+      e.paymentReference,
+      e.billProofName || '',
+      e.paidBy,
+      e.voucherNo,
+      e.status,
+      e.remarks,
+    ]),
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(expenseRows), 'Expense Register');
+
+  // 4. Latest Voucher Sheet
+  const latestExp = expenses[0];
+  const vRows = latestExp
+    ? [
+        ['RENOWORLD ENTERPRISES'],
+        ['PAYMENT / EXPENSE VOUCHER'],
+        [],
+        ['Voucher No.', latestExp.voucherNo, '', '', 'Voucher Date', latestExp.fundTransferDate],
+        ['Ticket ID', latestExp.ticketId, '', '', 'Client', latestExp.client],
+        ['Branch Name', latestExp.branchName, '', '', 'Branch Code', latestExp.branchCode || ''],
+        ['Expense Head', latestExp.expenseHead, '', '', 'Paid To / Vendor', latestExp.paidToVendor],
+        ['Description', latestExp.description, '', '', 'Payment Mode', latestExp.paymentMode],
+        ['Payment Reference', latestExp.paymentReference, '', '', 'Amount', latestExp.amount],
+      ]
+    : [['RENOWORLD ENTERPRISES'], ['PAYMENT / EXPENSE VOUCHER'], ['No expenses logged yet']];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(vRows), 'Voucher');
+
+  const dateStr = new Date().toISOString().split('T')[0];
+  return emitXlsxPayload(wb, `Renoworld_Payment_Distribution_${dateStr}.xlsx`, shouldDownload);
 }

@@ -50,7 +50,7 @@ export const PIPELINE_STAGE_COUNTS: { stage: any; count: number }[] = [
 export const DEMO_USERS: Record<string, UserProfile> = {
   SUPER_ADMIN: {
     id: 'USR-001',
-    name: 'Vikramaditya Singhania',
+    name: 'Renoworld Enterprises',
     email: 'admin@renoworld.in',
     role: 'SUPER_ADMIN',
     roleTitle: 'Super Admin / Director',
@@ -271,8 +271,8 @@ export const INITIAL_JOBS: JobRecord[] = [
     workDescriptionSummary: 'Electrical, Carpentry and Plumber Work',
     requirement: 'Electrical, Carpentry and Plumber Work (15 BOQ Items — LED, Floor Spring, Cupboard, Ceiling Tile, Plumbing)',
     priority: 'High',
-    assignedTo: 'Vikramaditya Singhania',
-    accountManager: 'Vikramaditya Singhania',
+    assignedTo: 'Renoworld Enterprises',
+    accountManager: 'Renoworld Enterprises',
     clientSpoc: 'Mr. Aditya',
     workGivenBy: 'Mr. Aditya',
     contactPhone: '+91 98110 22341',

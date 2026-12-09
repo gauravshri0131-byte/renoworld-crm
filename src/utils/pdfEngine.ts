@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { JobRecord, QuotationLineItem, GstType } from '../types';
+import { JobRecord, QuotationLineItem, GstType, PaymentDistExpense, PaymentDistTicket } from '../types';
 import {
   RENOWORLD_COMPANY,
   DEFAULT_QUOTATION_TERMS,
@@ -480,7 +480,11 @@ function renderWcrToDoc(doc: jsPDF, job: JobRecord) {
   doc.setFont('courier', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(wcrDate || '-', rightX + 2.5, y + 12);
+  doc.text(wcrDate || '-', rightX + 2.5, y + 11.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`WCR No: ${job.wcrNo || job.quotationNo || job.masterId}`, rightX + 2.5, y + infoH - 2.5);
 
   y += infoH + 5;
 
@@ -684,6 +688,174 @@ export function generatePaymentReceiptPDFPayload(job: JobRecord): GeneratedFileP
 
   const safeName = (job.masterId || 'RECEIPT').replace(/[/\\:*?"<>|]/g, '-');
   const fileName = `Payment_Receipt_${safeName}.pdf`;
+  const dataUri = doc.output('datauristring');
+  const base64 = dataUri.split(',')[1] || '';
+  const sizeBytes = Math.round((base64.length * 3) / 4);
+
+  return { fileName, mimeType: 'application/pdf', base64, sizeBytes };
+}
+
+function amountToWordsINR(amount: number): string {
+  const n = Math.round(Number(amount) || 0);
+  if (n <= 0) return 'Zero only';
+  const ones = [
+    '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+    'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen',
+  ];
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const convertTwo = (x: number): string =>
+    x < 20 ? ones[x] : `${tens[Math.floor(x / 10)]}${x % 10 ? ' ' + ones[x % 10] : ''}`;
+  const parts: string[] = [];
+  let rem = n;
+  if (rem >= 10000000) {
+    parts.push(`${convertTwo(Math.floor(rem / 10000000))} Crore`);
+    rem %= 10000000;
+  }
+  if (rem >= 100000) {
+    parts.push(`${convertTwo(Math.floor(rem / 100000))} Lakh`);
+    rem %= 100000;
+  }
+  if (rem >= 1000) {
+    parts.push(`${convertTwo(Math.floor(rem / 1000))} Thousand`);
+    rem %= 1000;
+  }
+  if (rem >= 100) {
+    parts.push(`${ones[Math.floor(rem / 100)]} Hundred`);
+    rem %= 100;
+  }
+  if (rem > 0) {
+    parts.push(convertTwo(rem));
+  }
+  return `${parts.join(' ').trim()} only`;
+}
+
+/**
+ * Generates an Expense / Payment Distribution Voucher PDF matching the 'vocher' sheet layout
+ * with ONLY 1 top-left Renoworld logo.
+ */
+export function generatePaymentVoucherPDFPayload(
+  expense: PaymentDistExpense,
+  ticket?: PaymentDistTicket
+): GeneratedFilePayload {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const margin = 14;
+  const contentWidth = pageWidth - margin * 2;
+
+  try {
+    doc.addImage(RW_MARK_DATA_URI, 'PNG', margin, 9, 22, 10.3);
+  } catch {
+    // ignore
+  }
+
+  let y = 14;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  const wReno = doc.getTextWidth('RENOWORLD ');
+  const wEnt = doc.getTextWidth('ENTERPRISES');
+  const startX = (pageWidth - (wReno + wEnt)) / 2;
+  doc.setTextColor(255, 92, 109);
+  doc.text('RENOWORLD ', startX, y);
+  doc.setTextColor(62, 145, 175);
+  doc.text('ENTERPRISES', startX + wReno, y);
+
+  y += 7;
+  doc.setFontSize(11);
+  doc.setTextColor(15, 23, 42);
+  doc.text('PAYMENT / EXPENSE VOUCHER', pageWidth / 2, y, { align: 'center' });
+
+  y += 4.5;
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.5);
+  doc.line(margin, y, pageWidth - margin, y);
+  doc.setLineWidth(0.2);
+
+  y += 6;
+  const fmtDate = /^\d{4}-\d{2}-\d{2}$/.test(expense.fundTransferDate)
+    ? `${expense.fundTransferDate.slice(8, 10)}/${expense.fundTransferDate.slice(5, 7)}/${expense.fundTransferDate.slice(0, 4)}`
+    : expense.fundTransferDate || '-';
+
+  const metaRows = [
+    ['Voucher No.', expense.voucherNo || '-', 'Voucher Date', fmtDate],
+    ['Ticket ID', expense.ticketId || '-', 'Client', expense.client || ticket?.client || '-'],
+    ['Branch Name', expense.branchName || ticket?.branchName || '-', 'Branch Code', expense.branchCode ?? ticket?.branchCode ?? ''],
+    ['Expense Head', expense.expenseHead || '-', 'Paid To / Vendor', expense.paidToVendor || '-'],
+    ['Description', expense.description || '-', 'Payment Mode', expense.paymentMode || 'UPI'],
+    ['Payment Reference', expense.paymentReference || '-', 'Amount', `Rs. ${formatNumberIN(expense.amount || 0)}`],
+  ];
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    body: metaRows,
+    theme: 'grid',
+    styles: {
+      fontSize: 8.5,
+      cellPadding: 2.5,
+      textColor: [15, 23, 42],
+      lineColor: [203, 213, 225],
+    },
+    columnStyles: {
+      0: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 34 },
+      1: { cellWidth: contentWidth / 2 - 34 },
+      2: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 34 },
+      3: { cellWidth: contentWidth / 2 - 34 },
+    },
+  });
+
+  y = ((doc as any).lastAutoTable?.finalY || y + 40) + 6;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    head: [['Particular (Technician / Vendor / Material / Travel)', 'Amount (INR)']],
+    body: [
+      [expense.description || expense.expenseHead || '-', `Rs. ${formatNumberIN(expense.amount || 0)}`],
+      ['', ''],
+      ['TOTAL EXPENSE', `Rs. ${formatNumberIN(expense.amount || 0)}`],
+    ],
+    theme: 'grid',
+    headStyles: {
+      fillColor: [31, 78, 120],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 9,
+    },
+    styles: {
+      fontSize: 9,
+      cellPadding: 3,
+      textColor: [15, 23, 42],
+      lineColor: [203, 213, 225],
+    },
+    columnStyles: {
+      0: { cellWidth: contentWidth - 46 },
+      1: { cellWidth: 46, halign: 'right', fontStyle: 'bold' },
+    },
+  });
+
+  y = ((doc as any).lastAutoTable?.finalY || y + 30) + 7;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`Amount in Words :- ${amountToWordsINR(expense.amount || 0)}`, margin, y);
+
+  y += 16;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(`Prepared By / Paid By: ${expense.preparedBy || expense.paidBy || 'Renoworld'}`, margin, y);
+  doc.text(`Approved By: ${expense.approvedBy || 'Renoworld Enterprises'}`, pageWidth - margin, y, { align: 'right' });
+
+  y += 16;
+  doc.text('Signature: ________________________', margin, y);
+  doc.text('Signature: ________________________', pageWidth - margin, y, { align: 'right' });
+
+  const safeVoucher = (expense.voucherNo || 'VOUCHER').replace(/[/\\:*?"<>|]/g, '-');
+  const fileName = `Voucher_${safeVoucher}.pdf`;
   const dataUri = doc.output('datauristring');
   const base64 = dataUri.split(',')[1] || '';
   const sizeBytes = Math.round((base64.length * 3) / 4);

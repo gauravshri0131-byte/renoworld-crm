@@ -70,7 +70,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
   onSelectJob,
   canManageQuotations = true,
 }) => {
-  const { jobs, addJob, saveQuotation, saveOutputToVault, generateNextQuotationNo, generateNextMasterId } = useData();
+  const { jobs, addJob, saveQuotation, saveOutputToVault, generateNextQuotationNo, generateNextMasterId, incompleteWcrJob } = useData();
   const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -261,6 +261,21 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
       showToast(
         'Quote Date Required',
         'Please enter the mandatory Quotation Date before saving or continuing.',
+        'error'
+      );
+      return;
+    }
+
+    const existingTarget = selectedMasterId === '__NEW__' ? undefined : jobs.find((j) => j.masterId === selectedMasterId);
+    const isCreatingNewWcrRecord = !existingTarget || (!existingTarget.wcrNo && !existingTarget.quotationNo);
+    if (
+      isCreatingNewWcrRecord &&
+      incompleteWcrJob &&
+      selectedMasterId !== incompleteWcrJob.masterId
+    ) {
+      showToast(
+        'Complete Previous WCR First',
+        `WCR ${incompleteWcrJob.wcrNo || incompleteWcrJob.quotationNo || incompleteWcrJob.masterId} is still incomplete. Complete the previous WCR before generating another WCR via a new Quotation.`,
         'error'
       );
       return;
@@ -564,6 +579,17 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                           <span>{j.quotationNo || 'Draft Quote'}</span>
                           <ExternalLink className="w-3 h-3 text-slate-400 opacity-0 group-hover:opacity-100 transition" />
                         </div>
+                        {(j.wcrNo || j.quotationNo) && (
+                          <span
+                            className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                              j.wcrStatus === 'Yes'
+                                ? 'bg-teal-50 text-teal-800 border-teal-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            WCR: {j.wcrNo || j.quotationNo} ({j.wcrStatus === 'Yes' ? 'Done' : 'Pending'})
+                          </span>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 font-mono">
                         <div className="flex flex-col">

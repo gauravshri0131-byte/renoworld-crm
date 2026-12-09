@@ -12,6 +12,7 @@ import { ApprovalsModule } from './components/approvals/ApprovalsModule';
 import { WorkExecutionWorkspace } from './components/work/WorkExecutionWorkspace';
 import { InvoicesModule } from './components/invoices/InvoicesModule';
 import { PaymentsModule } from './components/payments/PaymentsModule';
+import { PaymentDistributionModule } from './components/payments/PaymentDistributionModule';
 import { ClientsAndBranches } from './components/clients/ClientsAndBranches';
 import { SavedOutputsModule } from './components/outputs/SavedOutputsModule';
 import { ClientDocsExplorer } from './components/outputs/ClientDocsExplorer';
@@ -74,6 +75,7 @@ const AppContent: React.FC = () => {
     quotations: 'Quotations Management',
     wcr: 'R&M Work Completion Certificates (WCR)',
     approvals: 'Approvals & Client Purchase Orders (POs)',
+    payment_distribution: 'Payment Distribution (Ticket Master, Expenses & Vouchers)',
     work: 'Field Work Execution & WCR Verification',
     invoices: 'Tax Invoices & Consolidated Billing',
     payments: 'Payments, Collections & UTR Ledger',
@@ -185,6 +187,8 @@ const AppContent: React.FC = () => {
                 canRecordPayments={permissions.canRecordPayments}
               />
             )}
+
+            {activeNav === 'payment_distribution' && <PaymentDistributionModule />}
 
             {activeNav === 'clients' && (
               <ClientsAndBranches

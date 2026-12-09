@@ -75,6 +75,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           jobs={jobs}
           onSelectJob={onSelectJob}
           onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+          onOpenOutputs={() => onNavigate('outputs')}
         />
 
         {/* Scrollable Page Body */}

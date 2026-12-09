@@ -8,6 +8,7 @@ import {
   Upload,
   Trash2,
   Menu,
+  FolderArchive,
 } from 'lucide-react';
 import { JobRecord, UserProfile } from '../../types';
 import { useData } from '../../context/DataContext';
@@ -21,6 +22,7 @@ interface HeaderProps {
   jobs: JobRecord[];
   onSelectJob: (job: JobRecord) => void;
   onToggleMobileMenu?: () => void;
+  onOpenOutputs?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -29,6 +31,7 @@ export const Header: React.FC<HeaderProps> = ({
   jobs,
   onSelectJob,
   onToggleMobileMenu,
+  onOpenOutputs,
 }) => {
   const { customers, kpis, clearAllData, importData, saveOutputToVault } = useData();
   const { showToast } = useToast();
@@ -247,6 +250,18 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
         </div>
+
+        {/* Saved Outputs & Email Quick Access */}
+        {onOpenOutputs && permissions.allowedNavs.includes('outputs') && (
+          <button
+            onClick={onOpenOutputs}
+            title="Open Saved Outputs Vault & Email Composer"
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition cursor-pointer shadow-2xs"
+          >
+            <FolderArchive className="w-3.5 h-3.5 text-sky-400" />
+            <span>Outputs &amp; Email</span>
+          </button>
+        )}
 
         {/* 1-Click Excel Export & Import Engine (SheetJS) */}
         {permissions.canExportExcel && (

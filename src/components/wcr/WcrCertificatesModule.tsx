@@ -13,6 +13,8 @@ import {
   Check,
   Lock,
   Copy,
+  AlertTriangle,
+  Paperclip,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
@@ -20,12 +22,14 @@ import {
   JobRecord,
   QuotationLineItem,
   WcrStatus,
+  WcrAttachment,
   WCR_STATUSES,
   UOM_OPTIONS,
 } from '../../types';
 import { exportWcrExcel, exportWcrCSV } from '../../utils/excelEngine';
 import { generateWcrPDFPayload } from '../../utils/pdfEngine';
 import { WcrPreviewModal } from './WcrPreviewModal';
+import { WcrAttachmentsField } from './WcrAttachmentsField';
 import { EmailOutputModal } from '../outputs/EmailOutputModal';
 
 interface WcrCertificatesModuleProps {
@@ -54,8 +58,10 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
     jobs,
     addJob,
     saveWcrCertificate,
+    incompleteWcrJob,
     saveOutputToVault,
     generateNextMasterId,
+    generateNextQuotationNo,
   } = useData();
   const { showToast } = useToast();
 
@@ -68,6 +74,7 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
 
   // Form state (Date intentionally blank by default & strictly mandatory!)
   const [selectedMasterId, setSelectedMasterId] = useState('');
+  const [wcrNo, setWcrNo] = useState('');
   const [newClientName, setNewClientName] = useState('');
   const [newBranchName, setNewBranchName] = useState('');
   const [branchCode, setBranchCode] = useState('');
@@ -78,19 +85,22 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
   const [wcrAuthorizedSignatory, setWcrAuthorizedSignatory] = useState('');
   const [wcrRemarks, setWcrRemarks] = useState('');
   const [wcrItems, setWcrItems] = useState<QuotationLineItem[]>([]);
+  const [wcrAttachments, setWcrAttachments] = useState<WcrAttachment[]>([]);
 
   const hydrateFromJob = (target: JobRecord) => {
     setSelectedMasterId(target.masterId);
+    setWcrNo(target.wcrNo || target.quotationNo || generateNextQuotationNo());
     setBranchCode(target.branchCode || '');
     setBranchAddress(
       target.branchAddress ||
         `${target.bankCompanyName || target.customerName} - ${target.branchName}${target.cityState ? `, ${target.cityState}` : ''}`
     );
     setWcrDate(target.wcrDate || '');
-    setWcrStatus(target.wcrStatus || 'Yes');
+    setWcrStatus(target.wcrStatus || 'No');
     setTechnicianName(target.partnerName || target.technicianName || '');
     setWcrAuthorizedSignatory(target.wcrAuthorizedSignatory || '');
     setWcrRemarks(target.wcrRemarks || '');
+    setWcrAttachments(target.wcrAttachments || []);
 
     if (target.quotationItems && target.quotationItems.length > 0) {
       setWcrItems(target.quotationItems.map((it) => ({ ...it })));
@@ -105,11 +115,24 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
   };
 
   const handleOpenModal = (targetJob?: JobRecord) => {
+    // Enforce single-active-WCR lock: if creating a new WCR (no targetJob passed) and a previous WCR is incomplete, open the pending WCR & warn
+    if (!targetJob && incompleteWcrJob) {
+      showToast(
+        'Complete Previous WCR First',
+        `WCR ${incompleteWcrJob.wcrNo || incompleteWcrJob.quotationNo || incompleteWcrJob.masterId} is still pending completion. Opening it so you can verify & complete it before creating a new WCR.`,
+        'info'
+      );
+      hydrateFromJob(incompleteWcrJob);
+      setIsModalOpen(true);
+      return;
+    }
+
     const jobToEdit = targetJob || (jobs.length > 0 ? jobs[0] : null);
     if (jobToEdit) {
       hydrateFromJob(jobToEdit);
     } else {
       setSelectedMasterId('__NEW__');
+      setWcrNo(generateNextQuotationNo());
       setNewClientName('');
       setNewBranchName('');
       setBranchCode('');
@@ -120,13 +143,26 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
       setWcrAuthorizedSignatory('');
       setWcrRemarks('');
       setWcrItems([createEmptyWcrItem(1)]);
+      setWcrAttachments([]);
     }
     setIsModalOpen(true);
   };
 
   const handleJobSelect = (mId: string) => {
+    if (
+      incompleteWcrJob &&
+      mId !== incompleteWcrJob.masterId
+    ) {
+      showToast(
+        'Previous WCR Incomplete',
+        `You cannot create another WCR until previous WCR ${incompleteWcrJob.wcrNo || incompleteWcrJob.quotationNo || incompleteWcrJob.masterId} is completed & verified (Status = Yes).`,
+        'error'
+      );
+      return;
+    }
     if (mId === '__NEW__') {
       setSelectedMasterId('__NEW__');
+      setWcrNo(generateNextQuotationNo());
       setNewClientName('');
       setNewBranchName('');
       setBranchCode('');
@@ -137,6 +173,7 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
       setWcrAuthorizedSignatory('');
       setWcrRemarks('');
       setWcrItems([createEmptyWcrItem(1)]);
+      setWcrAttachments([]);
       return;
     }
     const matched = jobs.find((j) => j.masterId === mId);
@@ -165,6 +202,15 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
   };
 
   const saveWcrAndOptionallyPreview = (openPreview = false) => {
+    if (incompleteWcrJob && selectedMasterId !== incompleteWcrJob.masterId) {
+      showToast(
+        'Complete Previous WCR First',
+        `Cannot create another WCR while ${incompleteWcrJob.wcrNo || incompleteWcrJob.quotationNo || incompleteWcrJob.masterId} is incomplete.`,
+        'error'
+      );
+      return;
+    }
+
     if (!wcrDate.trim()) {
       showToast(
         'WCR Date Required',
@@ -190,6 +236,7 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
         return;
       }
 
+      const effectiveWcr = wcrNo.trim() || generateNextQuotationNo(wcrDate);
       const created = addJob({
         date: wcrDate,
         callReceivedDate: wcrDate,
@@ -209,24 +256,29 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
         contactPhone: '',
         currentStatus: wcrStatus === 'Yes' ? 'Completed' : 'Work In Progress',
         workStatus: wcrStatus === 'Yes' ? 'Completed' : 'In Progress',
+        wcrNo: effectiveWcr,
+        quotationNo: effectiveWcr,
         wcrStatus,
         wcrDate,
         technicianName,
         partnerName: technicianName,
         wcrAuthorizedSignatory,
         wcrRemarks,
+        wcrAttachments,
         quotationItems: cleanItems,
       });
 
       finalJobForPreview = created;
       showToast(
         'WCR Certificate Created',
-        `WCR saved for ${created.masterId} (${newClientName.trim()}).`,
+        `WCR ${effectiveWcr} saved for ${created.masterId} (${newClientName.trim()}).`,
         'success'
       );
     } else {
+      const effectiveWcr = wcrNo.trim() || undefined;
       saveWcrCertificate({
         masterId: selectedMasterId,
+        wcrNo: effectiveWcr,
         wcrDate,
         branchCode: branchCode.trim(),
         branchAddress,
@@ -234,6 +286,7 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
         wcrAuthorizedSignatory,
         wcrStatus,
         wcrRemarks,
+        wcrAttachments,
         quotationItems: cleanItems,
       });
 
@@ -241,6 +294,7 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
       if (target) {
         finalJobForPreview = {
           ...target,
+          wcrNo: effectiveWcr || target.wcrNo || target.quotationNo,
           wcrDate,
           branchCode: branchCode.trim(),
           branchAddress,
@@ -249,13 +303,14 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
           wcrAuthorizedSignatory,
           wcrStatus,
           wcrRemarks,
+          wcrAttachments,
           quotationItems: cleanItems,
         };
       }
 
       showToast(
         'WCR Certificate Saved',
-        `Updated standalone WCR certificate for ${selectedMasterId}.`,
+        `Updated WCR ${effectiveWcr || selectedMasterId}.`,
         'success'
       );
     }
@@ -268,6 +323,8 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
 
   const wcrList = jobs.filter(
     (j) =>
+      Boolean(j.wcrNo) ||
+      Boolean(j.quotationNo) ||
       Boolean(j.wcrDate) ||
       j.wcrStatus === 'Yes' ||
       Boolean(j.wcrRemarks) ||
@@ -280,6 +337,7 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
     const matchesSearch =
       !q ||
       j.masterId.toLowerCase().includes(q) ||
+      (j.wcrNo || j.quotationNo || '').toLowerCase().includes(q) ||
       j.customerName.toLowerCase().includes(q) ||
       j.branchName.toLowerCase().includes(q) ||
       (j.branchCode || '').toLowerCase().includes(q) ||
@@ -318,11 +376,19 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
 
         {canManageWcr ? (
           <button
-            onClick={() => handleOpenModal()}
-            className="flex items-center gap-2 px-4 py-2.5 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-medium transition shadow-xs cursor-pointer"
+            onClick={() => handleOpenModal(incompleteWcrJob || undefined)}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-medium transition shadow-xs cursor-pointer ${
+              incompleteWcrJob
+                ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                : 'bg-[#0F172A] hover:bg-slate-800 text-white'
+            }`}
           >
             <Plus className="w-4 h-4" />
-            <span>Create / Edit WCR Certificate</span>
+            <span>
+              {incompleteWcrJob
+                ? `Complete Pending WCR (${incompleteWcrJob.wcrNo || incompleteWcrJob.quotationNo || incompleteWcrJob.masterId})`
+                : 'Create / Edit WCR Certificate'}
+            </span>
           </button>
         ) : (
           <div className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-slate-500 rounded-lg text-xs font-medium border border-slate-200">
@@ -331,6 +397,33 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
           </div>
         )}
       </div>
+
+      {/* Single-Active-WCR Enforcement Banner */}
+      {incompleteWcrJob && (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-950">
+              <p className="font-bold">
+                Sequential WCR Lock Active — Pending WCR:{' '}
+                <span className="font-mono">{incompleteWcrJob.wcrNo || incompleteWcrJob.quotationNo || incompleteWcrJob.masterId}</span>
+              </p>
+              <p className="text-amber-800 mt-0.5">
+                Complete and mark this WCR as &ldquo;Yes — Signed &amp; Verified&rdquo; before creating another WCR.
+              </p>
+            </div>
+          </div>
+          {canManageWcr && (
+            <button
+              type="button"
+              onClick={() => handleOpenModal(incompleteWcrJob)}
+              className="px-3.5 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-xs font-bold shrink-0 cursor-pointer"
+            >
+              Open &amp; Complete WCR
+            </button>
+          )}
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -384,11 +477,11 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
           <table className="w-full text-left text-xs text-slate-600 border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
-                <th className="py-3.5 px-4">Master ID</th>
+                <th className="py-3.5 px-4">WCR / Quote No. &amp; Master ID</th>
                 <th className="py-3.5 px-4">Client &amp; Branch</th>
                 <th className="py-3.5 px-4">Branch Code</th>
                 <th className="py-3.5 px-4">WCR Date</th>
-                <th className="py-3.5 px-4">Items</th>
+                <th className="py-3.5 px-4">Items &amp; Files</th>
                 <th className="py-3.5 px-4">Technician</th>
                 <th className="py-3.5 px-4">WCR Status</th>
                 <th className="py-3.5 px-4 text-right">Preview / Export / Edit</th>
@@ -402,8 +495,11 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
                     className="hover:bg-slate-50/80 transition-colors cursor-pointer"
                     onClick={() => onSelectJob(j)}
                   >
-                    <td className="py-3.5 px-4 font-mono font-bold text-indigo-700">
-                      {j.masterId}
+                    <td className="py-3.5 px-4 font-mono">
+                      <span className="font-bold text-teal-800 block">
+                        {j.wcrNo || j.quotationNo || j.masterId}
+                      </span>
+                      <span className="text-[11px] font-semibold text-indigo-700">{j.masterId}</span>
                     </td>
                     <td className="py-3.5 px-4">
                       <span className="font-semibold text-slate-900 block">
@@ -418,9 +514,17 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
                       {j.wcrDate || '—'}
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 font-mono text-[11px] font-semibold">
-                        {j.quotationItems?.length || 0} Items
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 font-mono text-[11px] font-semibold">
+                          {j.quotationItems?.length || 0} Items
+                        </span>
+                        {(j.wcrAttachments?.length || 0) > 0 && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-mono text-[10px] font-semibold">
+                            <Paperclip className="w-2.5 h-2.5" />
+                            {j.wcrAttachments?.length}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3.5 px-4 text-slate-700">
                       {j.partnerName || j.technicianName || '—'}
@@ -585,7 +689,7 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
 
               <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
-                  <div className="md:col-span-5">
+                  <div className="md:col-span-4">
                     <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
                       Linked Job (Master ID) <span className="text-rose-500">*</span>
                     </label>
@@ -607,20 +711,33 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
 
                   <div className="md:col-span-3">
                     <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
-                      Branch Code (Editable)
+                      WCR No. (= Quote No.)
+                    </label>
+                    <input
+                      type="text"
+                      value={wcrNo}
+                      onChange={(e) => setWcrNo(e.target.value)}
+                      placeholder="Same as Quotation No."
+                      className="w-full px-3 py-2 bg-teal-50/50 border border-teal-200 rounded-lg text-xs font-mono font-bold text-teal-900"
+                    />
+                  </div>
+
+                  <div className="md:col-span-2">
+                    <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                      Branch Code
                     </label>
                     <input
                       type="text"
                       value={branchCode}
                       onChange={(e) => setBranchCode(e.target.value)}
-                      placeholder="Enter Branch Code"
+                      placeholder="Editable Code"
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-900"
                     />
                   </div>
 
-                  <div className="md:col-span-4">
+                  <div className="md:col-span-3">
                     <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
-                      WCR Date (DD/MM/YYYY) <span className="text-rose-500">* Mandatory</span>
+                      WCR Date <span className="text-rose-500">* Mandatory</span>
                     </label>
                     <input
                       type="date"
@@ -824,6 +941,13 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800"
                   />
                 </div>
+
+                {/* Attachable Option (Photos & Signed WCR PDFs) */}
+                <WcrAttachmentsField
+                  attachments={wcrAttachments}
+                  onChange={setWcrAttachments}
+                  title="Attach Signed WCR PDFs / Site Photos"
+                />
 
                 <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-slate-100">
                   <button
