@@ -70,7 +70,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
   onSelectJob,
   canManageQuotations = true,
 }) => {
-  const { jobs, addJob, saveQuotation, saveOutputToVault, generateNextQuotationNo, generateNextMasterId, incompleteWcrJob } = useData();
+  const { jobs, addJob, saveQuotation, deleteJob, saveOutputToVault, generateNextQuotationNo, generateNextMasterId, incompleteWcrJob } = useData();
   const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -738,13 +738,36 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                             <Mail className="w-3.5 h-3.5" />
                           </button>
                           {canManageQuotations ? (
-                            <button
-                              onClick={() => handleOpenCreate(j)}
-                              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition cursor-pointer"
-                              title="Edit BOQ Line Items & Quote Details"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
+                            <>
+                              <button
+                                onClick={() => handleOpenCreate(j)}
+                                className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition cursor-pointer"
+                                title="Edit BOQ Line Items & Quote Details"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => {
+                                  const label = j.quotationNo || j.masterId;
+                                  if (
+                                    window.confirm(
+                                      `Delete Quotation ${label} (${j.customerName}) permanently from CRM & Cloud?`
+                                    )
+                                  ) {
+                                    deleteJob(j.masterId);
+                                    showToast(
+                                      'Quotation Deleted',
+                                      `${label} (${j.masterId}) removed from CRM & Cloud.`,
+                                      'info'
+                                    );
+                                  }
+                                }}
+                                className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-md transition cursor-pointer"
+                                title="Delete Quotation Record"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
                           ) : (
                             <Lock className="w-3.5 h-3.5 text-slate-300" />
                           )}

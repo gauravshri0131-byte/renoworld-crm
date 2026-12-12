@@ -17,6 +17,7 @@ import {
   Eye,
   Sparkles,
   ExternalLink,
+  Trash2,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
@@ -95,7 +96,7 @@ export const ClientDocsExplorer: React.FC<ClientDocsExplorerProps> = ({
   initialClientQuery = '',
   onSelectJob,
 }) => {
-  const { jobs, customers, savedOutputs, saveOutputToVault } = useData();
+  const { jobs, customers, savedOutputs, saveOutputToVault, deleteJob, deleteSavedOutput } = useData();
   const { showToast } = useToast();
 
   const [clientQuery, setClientQuery] = useState(initialClientQuery);
@@ -877,6 +878,29 @@ export const ClientDocsExplorer: React.FC<ClientDocsExplorerProps> = ({
                                 <Mail className="w-3 h-3" />
                                 <span>Email</span>
                               </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      `Delete ${job.masterId} (${job.customerName}) and its linked records permanently from CRM & Cloud?`
+                                    )
+                                  ) {
+                                    deleteJob(job.masterId);
+                                    showToast(
+                                      'Client Record Deleted',
+                                      `${job.masterId} removed from Client Docs & Master Register.`,
+                                      'info'
+                                    );
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-semibold transition cursor-pointer"
+                                title="Delete this Master ID record permanently"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Delete</span>
+                              </button>
                             </div>
                           </div>
                         </div>
@@ -936,6 +960,19 @@ export const ClientDocsExplorer: React.FC<ClientDocsExplorerProps> = ({
                               className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded text-[11px] font-semibold cursor-pointer"
                             >
                               Email
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Delete saved document "${doc.fileName}" permanently?`)) {
+                                  deleteSavedOutput(doc.id);
+                                  showToast('Document Deleted', `${doc.fileName} removed from Vault & Cloud.`, 'info');
+                                }
+                              }}
+                              className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded transition cursor-pointer"
+                              title="Delete saved output file"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>

@@ -9,6 +9,7 @@ import {
   FileDown,
   Lock,
   Mail,
+  Trash2,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
@@ -40,7 +41,7 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
   onSelectJob,
   canCreateJob = true,
 }) => {
-  const { jobs, saveOutputToVault } = useData();
+  const { jobs, saveOutputToVault, deleteJob } = useData();
   const { showToast } = useToast();
 
   const [emailModalOpen, setEmailModalOpen] = useState(false);
@@ -407,7 +408,29 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
                           {idx + 1}
                         </td>
                         <td className="sticky left-[44px] z-10 bg-white group-hover:bg-slate-50 py-3 px-3 font-mono font-bold text-slate-900 group-hover:text-blue-600 border-r border-slate-200 shadow-xs">
-                          {job.quotationNo || job.masterId}
+                          <div className="flex items-center justify-between gap-2">
+                            <span>{job.quotationNo || job.masterId}</span>
+                            {canCreateJob && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (
+                                    window.confirm(
+                                      `Delete ${job.masterId} (${job.customerName}) permanently from CRM & Cloud?`
+                                    )
+                                  ) {
+                                    deleteJob(job.masterId);
+                                    showToast('Job Deleted', `${job.masterId} removed permanently.`, 'info');
+                                  }
+                                }}
+                                className="p-1 text-rose-400 hover:text-rose-700 hover:bg-rose-50 rounded transition cursor-pointer"
+                                title="Delete Job"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-3 font-medium text-slate-800">{job.clientName || 'Direct'}</td>
                         <td className="py-3 px-3 font-semibold text-slate-900">{job.bankCompanyName || job.customerName}</td>
@@ -600,7 +623,29 @@ export const MasterRegister: React.FC<MasterRegisterProps> = ({
                       className="hover:bg-slate-50/90 transition-colors cursor-pointer group"
                     >
                       <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 py-3.5 px-4 font-mono font-bold text-slate-900 group-hover:text-blue-600 transition border-r border-slate-200 shadow-xs">
-                        {job.masterId}
+                        <div className="flex items-center justify-between gap-2">
+                          <span>{job.masterId}</span>
+                          {canCreateJob && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (
+                                  window.confirm(
+                                    `Delete ${job.masterId} (${job.customerName}) permanently from CRM & Cloud?`
+                                  )
+                                ) {
+                                  deleteJob(job.masterId);
+                                  showToast('Job Deleted', `${job.masterId} removed permanently.`, 'info');
+                                }
+                              }}
+                              className="p-1 text-rose-400 hover:text-rose-700 hover:bg-rose-50 rounded transition cursor-pointer"
+                              title="Delete Job"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
 
                       {(columnGroup === 'all' || columnGroup === 'client_site') && (

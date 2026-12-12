@@ -6,6 +6,7 @@ import {
   ExternalLink,
   X,
   Lock,
+  Trash2,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
@@ -21,7 +22,7 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
   onSelectJob,
   canIssueInvoices = true,
 }) => {
-  const { jobs, createConsolidatedInvoice, generateNextInvoiceNo } = useData();
+  const { jobs, createConsolidatedInvoice, deleteJob, generateNextInvoiceNo } = useData();
   const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -306,15 +307,38 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
                     </td>
                     <td className="py-3.5 px-4 text-right">
                       {canIssueInvoices ? (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenBuilder(job);
-                          }}
-                          className="text-xs text-blue-600 hover:text-blue-800 font-semibold"
-                        >
-                          Adjust Bill
-                        </button>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenBuilder(job);
+                            }}
+                            className="text-xs text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
+                          >
+                            Adjust Bill
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (
+                                window.confirm(
+                                  `Delete Invoice ${job.invoiceNo || job.masterId} (${job.customerName}) permanently from CRM & Cloud?`
+                                )
+                              ) {
+                                deleteJob(job.masterId);
+                                showToast(
+                                  'Record Deleted',
+                                  `${job.invoiceNo || job.masterId} removed from CRM & Cloud.`,
+                                  'info'
+                                );
+                              }
+                            }}
+                            className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-md transition cursor-pointer"
+                            title="Delete Invoice / Job Record"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       ) : (
                         <Lock className="w-3.5 h-3.5 text-slate-300 ml-auto" />
                       )}

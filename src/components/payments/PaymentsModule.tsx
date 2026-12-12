@@ -7,6 +7,7 @@ import {
   Check,
   Lock,
   Printer,
+  Trash2,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
@@ -23,7 +24,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
   onSelectJob,
   canRecordPayments = true,
 }) => {
-  const { jobs, addJob, recordPayment, saveOutputToVault, generateNextMasterId } = useData();
+  const { jobs, addJob, recordPayment, deleteJob, saveOutputToVault, generateNextMasterId } = useData();
   const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -367,12 +368,34 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                           <Printer className="w-3.5 h-3.5" />
                         </button>
                         {canRecordPayments ? (
-                          <button
-                            onClick={() => handleOpenRecord(job)}
-                            className="text-xs text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
-                          >
-                            + Add Receipt
-                          </button>
+                          <>
+                            <button
+                              onClick={() => handleOpenRecord(job)}
+                              className="text-xs text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
+                            >
+                              + Add Receipt
+                            </button>
+                            <button
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `Delete Payment / Job ${job.masterId} (${job.customerName}) permanently from CRM & Cloud?`
+                                  )
+                                ) {
+                                  deleteJob(job.masterId);
+                                  showToast(
+                                    'Record Deleted',
+                                    `${job.masterId} removed from Payments & CRM Cloud.`,
+                                    'info'
+                                  );
+                                }
+                              }}
+                              className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-md transition cursor-pointer"
+                              title="Delete Payment / Job Record"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         ) : (
                           <Lock className="w-3.5 h-3.5 text-slate-300 ml-auto" />
                         )}

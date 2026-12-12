@@ -7,6 +7,7 @@ import {
   Clock,
   ExternalLink,
   Edit2,
+  Trash2,
   X,
   ShieldCheck,
   Check,
@@ -37,7 +38,7 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
   onSelectJob,
   canManageApprovalsPo = true,
 }) => {
-  const { jobs, saveApprovalPo, generateNextPoNo } = useData();
+  const { jobs, saveApprovalPo, deleteJob, generateNextPoNo } = useData();
   const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -392,16 +393,40 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
                           <span>Timeline</span>
                         </button>
                         {canManageApprovalsPo ? (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleOpenModal(j);
-                            }}
-                            className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-md transition cursor-pointer"
-                            title="Record Approval / PO"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
+                          <>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenModal(j);
+                              }}
+                              className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-md transition cursor-pointer"
+                              title="Record Approval / PO"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (
+                                  window.confirm(
+                                    `Delete Approval / Job ${j.masterId} (${j.customerName}) permanently from CRM & Cloud?`
+                                  )
+                                ) {
+                                  if (timelineMasterId === j.masterId) setTimelineMasterId('');
+                                  deleteJob(j.masterId);
+                                  showToast(
+                                    'Record Deleted',
+                                    `${j.masterId} removed from Approvals & Master Register.`,
+                                    'info'
+                                  );
+                                }
+                              }}
+                              className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-md transition cursor-pointer"
+                              title="Delete Approval / Job Record"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         ) : (
                           <Lock className="w-3.5 h-3.5 text-slate-300 ml-auto" />
                         )}

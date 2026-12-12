@@ -10,6 +10,7 @@ import {
   ArrowRight,
   ExternalLink,
   Edit2,
+  Trash2,
   X,
   Lock,
   Paperclip,
@@ -37,7 +38,7 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
   onSelectJob,
   canEditWorkExecution = true,
 }) => {
-  const { jobs, saveWorkExecution } = useData();
+  const { jobs, saveWorkExecution, deleteJob } = useData();
   const { showToast } = useToast();
 
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
@@ -335,17 +336,36 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
                           </button>
 
                           {canEditWorkExecution && (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleOpenEdit(job);
-                              }}
-                              className="text-indigo-600 hover:text-indigo-800 flex items-center gap-1 font-medium cursor-pointer"
-                              title="Edit Work Execution & WCR"
-                            >
-                              <Edit2 className="w-3 h-3" />
-                              <span>Edit</span>
-                            </button>
+                            <>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenEdit(job);
+                                }}
+                                className="text-indigo-600 hover:text-indigo-800 flex items-center gap-1 font-medium cursor-pointer"
+                                title="Edit Work Execution & WCR"
+                              >
+                                <Edit2 className="w-3 h-3" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (
+                                    window.confirm(
+                                      `Delete ${job.masterId} (${job.customerName}) permanently from CRM & Cloud?`
+                                    )
+                                  ) {
+                                    deleteJob(job.masterId);
+                                    showToast('Job Deleted', `${job.masterId} removed from CRM & Cloud.`, 'info');
+                                  }
+                                }}
+                                className="text-rose-500 hover:text-rose-700 flex items-center gap-1 font-medium cursor-pointer"
+                                title="Delete Job Record"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </>
                           )}
                         </div>
 
@@ -486,15 +506,35 @@ export const WorkExecutionWorkspace: React.FC<WorkExecutionWorkspaceProps> = ({
                       </td>
                       <td className="py-3.5 px-4 text-right">
                         {canEditWorkExecution ? (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleOpenEdit(j);
-                            }}
-                            className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-md transition"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenEdit(j);
+                              }}
+                              className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-md transition cursor-pointer"
+                              title="Edit Work Execution"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (
+                                  window.confirm(
+                                    `Delete ${j.masterId} (${j.customerName}) permanently from CRM & Cloud?`
+                                  )
+                                ) {
+                                  deleteJob(j.masterId);
+                                  showToast('Job Deleted', `${j.masterId} removed from CRM & Cloud.`, 'info');
+                                }
+                              }}
+                              className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-md transition cursor-pointer"
+                              title="Delete Job Record"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         ) : (
                           <Lock className="w-3.5 h-3.5 text-slate-300 ml-auto" />
                         )}

@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Check,
   Printer,
+  Trash2,
 } from 'lucide-react';
 import { JobRecord, CURRENT_STATUSES, PipelineStatus } from '../../types';
 import { formatINR } from '../../utils/formatters';
@@ -29,7 +30,7 @@ export const MasterIdInspectorDrawer: React.FC<MasterIdInspectorDrawerProps> = (
   isOpen,
   onClose,
 }) => {
-  const { jobs, updateJob } = useData();
+  const { jobs, updateJob, deleteJob } = useData();
   const { showToast } = useToast();
 
   // Keep drawer synchronized with live job from context
@@ -163,6 +164,24 @@ export const MasterIdInspectorDrawer: React.FC<MasterIdInspectorDrawerProps> = (
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Official Quote</span>
+              </button>
+              <button
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Delete ${job.masterId} (${job.customerName}) permanently from CRM & Cloud?`
+                    )
+                  ) {
+                    deleteJob(job.masterId);
+                    onClose();
+                    showToast('Record Deleted', `${job.masterId} removed from CRM & Cloud.`, 'info');
+                  }
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold transition cursor-pointer"
+                title="Delete this Master ID record permanently"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Delete</span>
               </button>
               <button
                 onClick={onClose}
