@@ -106,6 +106,7 @@ interface DataContextType {
     validity: string;
     quotationItems?: QuotationLineItem[];
     gstType?: GstType;
+    gstPercent?: number;
     roundOff?: number;
     advanceAmount?: number;
     paymentMode?: string;
@@ -888,6 +889,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     validity: string;
     quotationItems?: QuotationLineItem[];
     gstType?: GstType;
+    gstPercent?: number;
     roundOff?: number;
     advanceAmount?: number;
     paymentMode?: string;
@@ -949,6 +951,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         branchAddress: data.branchAddress !== undefined ? data.branchAddress : job.branchAddress,
         quotationItems: data.quotationItems !== undefined ? data.quotationItems : job.quotationItems,
         gstType: data.gstType !== undefined ? data.gstType : job.gstType,
+        gstPercent: data.gstPercent !== undefined ? data.gstPercent : job.gstPercent,
         roundOff: data.roundOff !== undefined ? data.roundOff : job.roundOff,
         advanceAmount: data.advanceAmount !== undefined ? data.advanceAmount : job.advanceAmount,
         paymentMode: (data.paymentMode as any) || job.paymentMode,
@@ -1532,16 +1535,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     trackCloudOp(deleteCloudDoc(COLLECTIONS.PD_EXPENSES, id), 'Delete Expense');
   };
 
-  // Single-active-WCR lock helper: returns any job whose WCR has started/generated and is NOT yet completed ('Yes')
-  const incompleteWcrJob = useMemo(
-    () =>
-      jobs.find(
-        (j) =>
-          Boolean((j.wcrNo && j.wcrNo.trim()) || (j.quotationNo && j.quotationNo.trim()) || (j.wcrDate && j.wcrDate.trim())) &&
-          j.wcrStatus !== 'Yes'
-      ) || null,
-    [jobs]
-  );
+  // Previous-WCR completion lock removed per user workflow requirement
+  const incompleteWcrJob: JobRecord | null = null;
 
   // Reset helper (kept for interface compatibility)
   const resetToDemoData = () => {

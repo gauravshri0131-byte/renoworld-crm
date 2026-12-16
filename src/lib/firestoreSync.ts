@@ -144,6 +144,7 @@ const JOB_ALLOWED_NUMBER_FIELDS: Array<keyof JobRecord> = [
   'renoPercent',
   'advanceAmount',
   'roundOff',
+  'gstPercent',
   'actualExpense',
 ];
 
@@ -269,6 +270,13 @@ export function sanitizePdTicketForFirestore(
     callStatus: validStatuses.includes(ticket.callStatus) ? ticket.callStatus : 'Open',
     updatedAt: new Date().toISOString(),
   };
+  if (typeof ticket.addGst === 'boolean') docObj.addGst = ticket.addGst;
+  const tGstPct = toFiniteNumber(ticket.gstPercent);
+  if (tGstPct !== undefined) docObj.gstPercent = tGstPct;
+  const tGstAmt = toFiniteNumber(ticket.gstAmount);
+  if (tGstAmt !== undefined) docObj.gstAmount = tGstAmt;
+  const tTotalGst = toFiniteNumber(ticket.totalWithGst);
+  if (tTotalGst !== undefined) docObj.totalWithGst = tTotalGst;
   if (actorUid) docObj.updatedBy = actorUid.slice(0, 128);
 
   const strFields: Array<[keyof PaymentDistTicket, number]> = [
@@ -299,6 +307,13 @@ export function sanitizePdExpenseForFirestore(
     status: exp.status === 'Paid' ? 'Paid' : 'Pending',
     updatedAt: new Date().toISOString(),
   };
+  if (typeof exp.addGst === 'boolean') docObj.addGst = exp.addGst;
+  const eGstPct = toFiniteNumber(exp.gstPercent);
+  if (eGstPct !== undefined) docObj.gstPercent = eGstPct;
+  const eGstAmt = toFiniteNumber(exp.gstAmount);
+  if (eGstAmt !== undefined) docObj.gstAmount = eGstAmt;
+  const eTotalGst = toFiniteNumber(exp.totalWithGst);
+  if (eTotalGst !== undefined) docObj.totalWithGst = eTotalGst;
   if (actorUid) docObj.updatedBy = actorUid.slice(0, 128);
 
   const strFields: Array<[keyof PaymentDistExpense, number]> = [

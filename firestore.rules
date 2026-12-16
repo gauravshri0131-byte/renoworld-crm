@@ -72,6 +72,8 @@ rules_version = '2';
 //      - callStatus: string (required, enum: Open | In Progress | Pending Approval | Pending | Done)
 //      - ticketDate, branchName, branchCode, branchAddress, complaintDetails,
 //        clientApprovalRef, remarks (optional strings)
+//      - addGst (optional bool)
+//      - gstPercent, gstAmount, totalWithGst (optional numbers)
 //      - id, createdAt, updatedAt, createdBy, updatedBy, uid (optional)
 //
 // 6. Collection: crm_pd_expenses
@@ -86,6 +88,8 @@ rules_version = '2';
 //        paidToVendor, paymentMode, paymentReference, billProofName, paidBy,
 //        voucherNo, remarks, preparedBy, approvedBy (optional strings)
 //      - billProofData: string (optional, <= 1000000 chars)
+//      - addGst (optional bool)
+//      - gstPercent, gstAmount, totalWithGst (optional numbers)
 //      - createdAt, updatedAt, createdBy, updatedBy, uid (optional)
 //
 // ===============================================================
@@ -222,7 +226,7 @@ service cloud.firestore {
           'state', 'callReceivedDate', 'ageing', 'verbalApprovalStatus', 'mailApprovalStatus',
           'wcrDate', 'billingMonth', 'basicAmount', 'gstAmount', 'netProfit', 'renoPercent',
           'billStatus', 'advanceAmount', 'renoworldRemarks', 'partnerName', 'partnerContactNo',
-          'accountManager', 'workDescriptionSummary', 'quotationItems', 'gstType', 'roundOff',
+          'accountManager', 'workDescriptionSummary', 'quotationItems', 'gstType', 'gstPercent', 'roundOff',
           'quotationTerms', 'quotationValidity', 'quotationStatus', 'poStatus', 'siteVisitDate',
           'technicianName', 'actualExpense', 'isConsolidated', 'paymentMode', 'utrReference',
           'updatedOn', 'updatedStage', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'uid'
@@ -257,6 +261,7 @@ service cloud.firestore {
         isOptionalNumber(data, 'receivedAmount') &&
         isOptionalNumber(data, 'balanceAmount') &&
         isOptionalNumber(data, 'basicAmount') &&
+        isOptionalNumber(data, 'gstPercent') &&
         isOptionalNumber(data, 'gstAmount') &&
         isOptionalNumber(data, 'netProfit') &&
         isOptionalNumber(data, 'renoPercent') &&
@@ -339,6 +344,7 @@ service cloud.firestore {
         hasOnlyAllowedFields(data, [
           'id', 'ticketId', 'ticketDate', 'client', 'branchName', 'branchCode',
           'branchAddress', 'complaintDetails', 'approvalAmount', 'callStatus',
+          'addGst', 'gstPercent', 'gstAmount', 'totalWithGst',
           'clientApprovalRef', 'remarks',
           'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'uid'
         ]) &&
@@ -354,6 +360,10 @@ service cloud.firestore {
         isOptionalString(data, 'complaintDetails', 5000) &&
         isOptionalString(data, 'clientApprovalRef', 200) &&
         isOptionalString(data, 'remarks', 5000) &&
+        isOptionalBool(data, 'addGst') &&
+        isOptionalNumber(data, 'gstPercent') &&
+        isOptionalNumber(data, 'gstAmount') &&
+        isOptionalNumber(data, 'totalWithGst') &&
         isOptionalTimestampOrString(data, 'createdAt') &&
         isOptionalTimestampOrString(data, 'updatedAt') &&
         isOptionalString(data, 'createdBy', 128) &&
@@ -368,6 +378,7 @@ service cloud.firestore {
           'expenseHead', 'description', 'paidToVendor', 'amount', 'paymentMode',
           'paymentReference', 'billProofName', 'billProofData', 'paidBy', 'voucherNo',
           'status', 'remarks', 'preparedBy', 'approvedBy',
+          'addGst', 'gstPercent', 'gstAmount', 'totalWithGst',
           'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'uid'
         ]) &&
         isNonEmptyString(data.id, 128) &&
@@ -390,6 +401,10 @@ service cloud.firestore {
         isOptionalString(data, 'remarks', 5000) &&
         isOptionalString(data, 'preparedBy', 150) &&
         isOptionalString(data, 'approvedBy', 150) &&
+        isOptionalBool(data, 'addGst') &&
+        isOptionalNumber(data, 'gstPercent') &&
+        isOptionalNumber(data, 'gstAmount') &&
+        isOptionalNumber(data, 'totalWithGst') &&
         isOptionalTimestampOrString(data, 'createdAt') &&
         isOptionalTimestampOrString(data, 'updatedAt') &&
         isOptionalString(data, 'createdBy', 128) &&

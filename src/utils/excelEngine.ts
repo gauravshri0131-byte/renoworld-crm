@@ -64,7 +64,18 @@ export function buildOfficialQuotationRows(job: JobRecord): any[][] {
   const stateStr = (job.state || job.cityState || '').toLowerCase();
   const effectiveGstType: GstType =
     job.gstType || (stateStr.includes('rajasthan') ? 'CGST_SGST' : 'IGST');
-  const totals = calculateQuotationBoqTotals(items, effectiveGstType, job.roundOff || 0);
+  const totals = calculateQuotationBoqTotals(
+    items,
+    effectiveGstType,
+    job.roundOff || 0,
+    job.gstPercent
+  );
+  const sgstHeader =
+    effectiveGstType === 'CGST_SGST' ? `SGST ${totals.halfGstPercent}%` : 'SGST 9%';
+  const cgstHeader =
+    effectiveGstType === 'CGST_SGST' ? `CGST ${totals.halfGstPercent}%` : 'CGST 9%';
+  const igstHeader =
+    effectiveGstType === 'IGST' ? `IGST ${totals.gstPercent}%` : 'IGST 18%';
   const terms = job.quotationTerms || DEFAULT_QUOTATION_TERMS;
 
   const bankDetailsBlock = [
@@ -121,9 +132,9 @@ export function buildOfficialQuotationRows(job: JobRecord): any[][] {
     ]),
     ['', '', '', '', '', '', '', '', '', ''],
     [bankDetailsBlock, '', '', '', '', '', 'SUBTOTAL', '', 'Gross Value', totals.subtotal],
-    ['', '', '', '', '', '', '', '', 'SGST 9%', totals.sgstAmount > 0 ? totals.sgstAmount : dashAmt],
-    ['', '', '', '', '', '', '', '', 'CGST 9%', totals.cgstAmount > 0 ? totals.cgstAmount : dashAmt],
-    ['', '', '', '', '', '', '', '', 'IGST 18%', totals.igstAmount > 0 ? totals.igstAmount : dashAmt],
+    ['', '', '', '', '', '', '', '', sgstHeader, totals.sgstAmount > 0 ? totals.sgstAmount : dashAmt],
+    ['', '', '', '', '', '', '', '', cgstHeader, totals.cgstAmount > 0 ? totals.cgstAmount : dashAmt],
+    ['', '', '', '', '', '', '', '', igstHeader, totals.igstAmount > 0 ? totals.igstAmount : dashAmt],
     ['', '', '', '', '', '', '', '', 'Round Off', totals.roundOff !== 0 ? totals.roundOff : dashAmt],
     ['', '', '', '', '', '', 'TOTAL QUOTE AMOUNT', '', '', totals.totalQuoteAmount],
     ['', '', '', '', '', '', '', '', '', ''],

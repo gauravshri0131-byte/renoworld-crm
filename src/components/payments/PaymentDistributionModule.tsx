@@ -19,10 +19,12 @@ import {
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import {
+  JobRecord,
   PaymentDistTicket,
   PAYMENT_MODES,
   PaymentMode,
 } from '../../types';
+import { getJobGstSummary } from '../../data/mockData';
 import { formatINR } from '../../utils/formatters';
 import { exportPaymentDistributionWorkbook } from '../../utils/excelEngine';
 import { generatePaymentVoucherPDFPayload, downloadBase64File } from '../../utils/pdfEngine';
@@ -120,6 +122,10 @@ export const PaymentDistributionModule: React.FC = () => {
   const [tBranchAddress, setTBranchAddress] = useState('');
   const [tComplaint, setTComplaint] = useState('');
   const [tApprovalAmount, setTApprovalAmount] = useState<string>(''); // Always string starting '' so never auto-filled
+  const [tAddGst, setTAddGst] = useState<boolean>(false);
+  const [tGstPercent, setTGstPercent] = useState<string>('18');
+  const [tQuoteSearch, setTQuoteSearch] = useState<string>('');
+  const [tMatchedQuoteInfo, setTMatchedQuoteInfo] = useState<string>('');
   const [tCallStatus, setTCallStatus] = useState<PaymentDistTicket['callStatus']>('Open');
   const [tClientApprovalRef, setTClientApprovalRef] = useState('');
   const [tRemarks, setTRemarks] = useState('');
@@ -135,6 +141,8 @@ export const PaymentDistributionModule: React.FC = () => {
   const [eDescription, setEDescription] = useState('');
   const [ePaidTo, setEPaidTo] = useState('');
   const [eAmount, setEAmount] = useState<string>(''); // Strictly fillable, never auto-filled
+  const [eAddGst, setEAddGst] = useState<boolean>(false);
+  const [eGstPercent, setEGstPercent] = useState<string>('18');
   const [eMode, setEMode] = useState<PaymentMode | 'Cash'>('UPI');
   const [eRef, setERef] = useState('');
   const [eBillProofName, setEBillProofName] = useState('');
@@ -174,7 +182,59 @@ export const PaymentDistributionModule: React.FC = () => {
     };
   }, [paymentTickets, paymentExpenses]);
 
+  const findMatchingJobByQuoteOrMaster = (raw: string): JobRecord | undefined => {
+    const clean = raw.trim().toLowerCase();
+    if (!clean) return undefined;
+    return jobs.find(
+      (item) =>
+        (item.quotationNo && item.quotationNo.trim().toLowerCase() === clean) ||
+        item.masterId.trim().toLowerCase() === clean
+    );
+  };
+
+  const applyJobToTicketForm = (j: JobRecord, overrideTicketId?: string) => {
+    const qGst = getJobGstSummary(j);
+    const fetchedAmount =
+      qGst.gstAmount > 0
+        ? qGst.totalWithGst
+        : qGst.basicAmount || Number(j.approvedAmount) || Number(j.quotationAmount) || 0;
+
+    setTId(overrideTicketId !== undefined ? overrideTicketId : j.quotationNo || j.masterId);
+    setTClient(j.bankCompanyName || j.customerName || '');
+    setTBranchName(j.branchName || '');
+    if (j.branchCode) setTBranchCode(j.branchCode);
+    setTBranchAddress(j.branchAddress || '');
+    setTComplaint(j.workDescriptionSummary || j.requirement || '');
+    if (fetchedAmount > 0) {
+      setTApprovalAmount(String(fetchedAmount));
+    }
+    setTMatchedQuoteInfo(
+      qGst.basicAmount > 0
+        ? `Fetched from ${j.quotationNo || j.masterId}: Basic ${formatINR(qGst.basicAmount)}${
+            qGst.gstAmount > 0
+              ? ` + GST ${formatINR(qGst.gstAmount)} (${qGst.gstPercent}%) = ${formatINR(qGst.totalWithGst)}`
+              : ' (No GST)'
+          }`
+        : `Linked ${j.quotationNo || j.masterId} — enter Approval Amount manually if needed.`
+    );
+  };
+
+  const filteredQuotationJobs = useMemo(() => {
+    const q = tQuoteSearch.trim().toLowerCase();
+    if (!q) return jobs;
+    return jobs.filter(
+      (j) =>
+        (j.quotationNo && j.quotationNo.toLowerCase().includes(q)) ||
+        j.masterId.toLowerCase().includes(q) ||
+        j.customerName.toLowerCase().includes(q) ||
+        (j.bankCompanyName && j.bankCompanyName.toLowerCase().includes(q)) ||
+        j.branchName.toLowerCase().includes(q)
+    );
+  }, [jobs, tQuoteSearch]);
+
   const openNewTicketModal = (existing?: PaymentDistTicket) => {
+    setTQuoteSearch('');
+    setTMatchedQuoteInfo('');
     if (existing) {
       setEditingTicketId(existing.ticketId);
       setTId(existing.ticketId);
@@ -189,6 +249,11 @@ export const PaymentDistributionModule: React.FC = () => {
           ? String(existing.approvalAmount)
           : ''
       );
+      const hasGst = Boolean(existing.addGst) || (Number(existing.gstAmount) || 0) > 0;
+      setTAddGst(hasGst);
+      setTGstPercent(
+        existing.gstPercent !== undefined ? String(existing.gstPercent) : hasGst ? '18' : '0'
+      );
       setTCallStatus(existing.callStatus);
       setTClientApprovalRef(existing.clientApprovalRef || '');
       setTRemarks(existing.remarks || '');
@@ -201,13 +266,22 @@ export const PaymentDistributionModule: React.FC = () => {
       setTBranchCode('');
       setTBranchAddress('');
       setTComplaint('');
-      setTApprovalAmount(''); // Never auto-fill
+      setTApprovalAmount(''); // Empty until Quotation selected or user enters manually
+      setTAddGst(false);
+      setTGstPercent('18');
       setTCallStatus('Open');
       setTClientApprovalRef('');
       setTRemarks('');
     }
     setTicketModalOpen(true);
   };
+
+  const ticketBaseAmtNum = Math.max(0, Number(tApprovalAmount) || 0);
+  const ticketGstPctNum = tAddGst ? Math.max(0, Number(tGstPercent) || 0) : 0;
+  const ticketGstAmtNum = tAddGst
+    ? Math.round(ticketBaseAmtNum * (ticketGstPctNum / 100) * 100) / 100
+    : 0;
+  const ticketTotalWithGstNum = Math.round((ticketBaseAmtNum + ticketGstAmtNum) * 100) / 100;
 
   const handleSaveTicket = (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,6 +312,10 @@ export const PaymentDistributionModule: React.FC = () => {
       branchAddress: tBranchAddress.trim(),
       complaintDetails: tComplaint.trim(),
       approvalAmount: parsedAppAmt,
+      addGst: tAddGst,
+      gstPercent: tAddGst ? ticketGstPctNum : 0,
+      gstAmount: tAddGst ? ticketGstAmtNum : 0,
+      totalWithGst: tAddGst ? ticketTotalWithGstNum : parsedAppAmt,
       callStatus: tCallStatus,
       clientApprovalRef: tClientApprovalRef.trim(),
       remarks: tRemarks.trim(),
@@ -263,6 +341,8 @@ export const PaymentDistributionModule: React.FC = () => {
     setEDescription(presetTicket?.complaintDetails || '');
     setEPaidTo('');
     setEAmount(''); // Strictly fillable, NEVER auto-filled
+    setEAddGst(false);
+    setEGstPercent('18');
     setEMode('UPI');
     setERef('');
     setEBillProofName('');
@@ -307,6 +387,10 @@ export const PaymentDistributionModule: React.FC = () => {
       return;
     }
 
+    const expGstPct = eAddGst ? Math.max(0, Number(eGstPercent) || 0) : 0;
+    const expGstAmt = eAddGst ? Math.round(parsedAmt * (expGstPct / 100) * 100) / 100 : 0;
+    const expTotalGst = Math.round((parsedAmt + expGstAmt) * 100) / 100;
+
     const created = addPaymentExpense({
       ticketId: eTicketId.trim(),
       fundTransferDate: eDate,
@@ -317,6 +401,10 @@ export const PaymentDistributionModule: React.FC = () => {
       description: eDescription.trim(),
       paidToVendor: ePaidTo.trim(),
       amount: parsedAmt,
+      addGst: eAddGst,
+      gstPercent: eAddGst ? expGstPct : 0,
+      gstAmount: eAddGst ? expGstAmt : 0,
+      totalWithGst: eAddGst ? expTotalGst : parsedAmt,
       paymentMode: eMode,
       paymentReference: eRef.trim(),
       billProofName: eBillProofName.trim() || undefined,
@@ -629,7 +717,15 @@ export const PaymentDistributionModule: React.FC = () => {
                           {t.complaintDetails || '—'}
                         </td>
                         <td className="py-3 px-3 text-right font-mono font-semibold text-slate-900">
-                          {formatINR(t.approvalAmount)}
+                          <div>{formatINR(t.approvalAmount)}</div>
+                          {(t.addGst || (t.gstAmount || 0) > 0) && (
+                            <div className="text-[10px] text-indigo-700 font-normal">
+                              + GST {t.gstPercent || 18}% ({formatINR(t.gstAmount || 0)}) ={' '}
+                              <span className="font-bold">
+                                {formatINR(t.totalWithGst || t.approvalAmount)}
+                              </span>
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-3 text-right font-mono font-semibold text-rose-700">
                           {formatINR(actualExp)}
@@ -740,7 +836,15 @@ export const PaymentDistributionModule: React.FC = () => {
                       </td>
                       <td className="py-3 px-3 font-semibold text-slate-900">{ex.paidToVendor || '—'}</td>
                       <td className="py-3 px-3 text-right font-mono font-bold text-rose-700">
-                        {formatINR(ex.amount)}
+                        <div>{formatINR(ex.amount)}</div>
+                        {(ex.addGst || (ex.gstAmount || 0) > 0) && (
+                          <div className="text-[10px] text-indigo-700 font-normal">
+                            + GST {ex.gstPercent || 18}% ({formatINR(ex.gstAmount || 0)}) ={' '}
+                            <span className="font-bold">
+                              {formatINR(ex.totalWithGst || ex.amount)}
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-3 font-mono text-[11px]">
                         <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-semibold">
@@ -989,41 +1093,83 @@ export const PaymentDistributionModule: React.FC = () => {
                   <span className="font-mono">{activeVoucherExpense.paymentReference || '—'}</span>
                 </div>
                 <div className="p-2.5 flex justify-between">
-                  <span className="font-bold text-slate-600">Amount</span>
-                  <span className="font-mono font-bold text-slate-900">{formatINR(activeVoucherExpense.amount)}</span>
+                  <span className="font-bold text-slate-600">
+                    {activeVoucherExpense.addGst || (activeVoucherExpense.gstAmount || 0) > 0
+                      ? 'Total With GST'
+                      : 'Amount'}
+                  </span>
+                  <span className="font-mono font-bold text-slate-900">
+                    {formatINR(
+                      activeVoucherExpense.addGst || (activeVoucherExpense.gstAmount || 0) > 0
+                        ? activeVoucherExpense.totalWithGst ||
+                            activeVoucherExpense.amount + (activeVoucherExpense.gstAmount || 0)
+                        : activeVoucherExpense.amount
+                    )}
+                  </span>
                 </div>
               </div>
 
-              <table className="w-full border border-slate-300 text-xs mt-5 border-collapse">
-                <thead>
-                  <tr className="bg-[#1F4E78] text-white">
-                    <th className="p-2.5 text-left border border-slate-300">
-                      Particular (Technician / Vendor / Material / Travel)
-                    </th>
-                    <th className="p-2.5 text-right border border-slate-300 w-40">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td className="p-2.5 border border-slate-300">
-                      {activeVoucherExpense.description || activeVoucherExpense.expenseHead}
-                    </td>
-                    <td className="p-2.5 border border-slate-300 text-right font-mono font-semibold">
-                      {formatINR(activeVoucherExpense.amount)}
-                    </td>
-                  </tr>
-                  <tr className="bg-slate-50 font-extrabold">
-                    <td className="p-2.5 border border-slate-300">TOTAL EXPENSE</td>
-                    <td className="p-2.5 border border-slate-300 text-right font-mono">
-                      {formatINR(activeVoucherExpense.amount)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              {(() => {
+                const vHasGst =
+                  Boolean(activeVoucherExpense.addGst) ||
+                  (Number(activeVoucherExpense.gstAmount) || 0) > 0;
+                const vBase = Number(activeVoucherExpense.amount) || 0;
+                const vGstPct = vHasGst ? Number(activeVoucherExpense.gstPercent) || 18 : 0;
+                const vGstAmt = vHasGst
+                  ? Number(activeVoucherExpense.gstAmount) ||
+                    Math.round(vBase * (vGstPct / 100) * 100) / 100
+                  : 0;
+                const vTotal =
+                  Number(activeVoucherExpense.totalWithGst) ||
+                  Math.round((vBase + vGstAmt) * 100) / 100;
 
-              <p className="mt-4 text-xs font-bold text-slate-900">
-                Amount in Words:- {amountToWordsSimple(activeVoucherExpense.amount)}
-              </p>
+                return (
+                  <>
+                    <table className="w-full border border-slate-300 text-xs mt-5 border-collapse">
+                      <thead>
+                        <tr className="bg-[#1F4E78] text-white">
+                          <th className="p-2.5 text-left border border-slate-300">
+                            Particular (Technician / Vendor / Material / Travel)
+                          </th>
+                          <th className="p-2.5 text-right border border-slate-300 w-40">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td className="p-2.5 border border-slate-300">
+                            {activeVoucherExpense.description || activeVoucherExpense.expenseHead}
+                          </td>
+                          <td className="p-2.5 border border-slate-300 text-right font-mono font-semibold">
+                            {formatINR(vBase)}
+                          </td>
+                        </tr>
+                        {vHasGst && (
+                          <tr>
+                            <td className="p-2.5 border border-slate-300 text-indigo-800 font-semibold">
+                              Add: GST ({vGstPct}%)
+                            </td>
+                            <td className="p-2.5 border border-slate-300 text-right font-mono font-semibold text-indigo-800">
+                              {formatINR(vGstAmt)}
+                            </td>
+                          </tr>
+                        )}
+                        <tr className="bg-slate-50 font-extrabold">
+                          <td className="p-2.5 border border-slate-300">
+                            {vHasGst ? 'TOTAL EXPENSE (WITH GST)' : 'TOTAL EXPENSE'}
+                          </td>
+                          <td className="p-2.5 border border-slate-300 text-right font-mono">
+                            {formatINR(vTotal)}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+
+                    <p className="mt-4 text-xs font-bold text-slate-900">
+                      Amount in Words:- {amountToWordsSimple(vTotal)}
+                    </p>
+                  </>
+                );
+              })()}
 
               <div className="mt-10 grid grid-cols-2 gap-8 text-xs text-slate-700">
                 <div>
@@ -1078,48 +1224,81 @@ export const PaymentDistributionModule: React.FC = () => {
               </div>
 
               <form onSubmit={handleSaveTicket} className="space-y-4">
-                {!editingTicketId && jobs.length > 0 && (
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Optional: Link Metadata From CRM Job / Quotation (Amounts &amp; Branch Code stay manual)
-                    </label>
-                    <select
-                      onChange={(e) => {
-                        const j = jobs.find((item) => item.masterId === e.target.value);
-                        if (j) {
-                          setTId(j.quotationNo || j.masterId);
-                          setTClient(j.bankCompanyName || j.customerName || '');
-                          setTBranchName(j.branchName || '');
-                          setTBranchAddress(j.branchAddress || '');
-                          setTComplaint(j.workDescriptionSummary || j.requirement || '');
-                        }
-                      }}
-                      defaultValue=""
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
-                    >
-                      <option value="">-- Enter Manually or Pick Existing Quote/Job --</option>
-                      {jobs.map((j) => (
-                        <option key={j.masterId} value={j.masterId}>
-                          {j.quotationNo || j.masterId} — {j.customerName} ({j.branchName})
-                        </option>
-                      ))}
-                    </select>
+                {jobs.length > 0 && (
+                  <div className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-200 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <label className="block text-[11px] font-bold text-indigo-950">
+                        Select Quotation / Master ID (Auto-Fetches Quotation Amount &amp; Details)
+                      </label>
+                      <span className="text-[10px] text-indigo-700">
+                        Or type a Quotation No. below
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <input
+                        type="text"
+                        value={tQuoteSearch}
+                        onChange={(e) => setTQuoteSearch(e.target.value)}
+                        placeholder="Search quote no., client, branch..."
+                        className="sm:col-span-5 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800"
+                      />
+                      <select
+                        onChange={(e) => {
+                          const j = jobs.find((item) => item.masterId === e.target.value);
+                          if (j) applyJobToTicketForm(j);
+                        }}
+                        defaultValue=""
+                        className="sm:col-span-7 w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900"
+                      >
+                        <option value="">-- Pick CRM Quotation / Job ({filteredQuotationJobs.length}) --</option>
+                        {filteredQuotationJobs.map((j) => {
+                          const qGst = getJobGstSummary(j);
+                          const displayAmt =
+                            qGst.gstAmount > 0 ? qGst.totalWithGst : qGst.basicAmount;
+                          return (
+                            <option key={j.masterId} value={j.masterId}>
+                              {j.quotationNo || j.masterId} ({j.masterId}) — {j.customerName} ({j.branchName}) — {formatINR(displayAmt)}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+                    {tMatchedQuoteInfo && (
+                      <p className="text-[11px] font-semibold text-indigo-800 bg-white/80 px-2.5 py-1 rounded border border-indigo-200">
+                        {tMatchedQuoteInfo}
+                      </p>
+                    )}
                   </div>
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Ticket ID <span className="text-rose-500">*</span>
+                      Ticket ID / Quotation No. <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="text"
+                      list="pd-ticket-quote-lookup"
                       value={tId}
-                      onChange={(e) => setTId(e.target.value)}
-                      placeholder="e.g. RW-2026-001"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setTId(val);
+                        const match = findMatchingJobByQuoteOrMaster(val);
+                        if (match) {
+                          applyJobToTicketForm(match, val);
+                        }
+                      }}
+                      placeholder="e.g. RW-2026-001 or RW/QTN/..."
                       className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-900"
                       required
                     />
+                    <datalist id="pd-ticket-quote-lookup">
+                      {jobs.map((j) => (
+                        <option key={j.masterId} value={j.quotationNo || j.masterId}>
+                          {j.masterId} — {j.customerName}
+                        </option>
+                      ))}
+                    </datalist>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1134,19 +1313,56 @@ export const PaymentDistributionModule: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Approval Amount (₹ Fillable) <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={tApprovalAmount}
-                      onChange={(e) => setTApprovalAmount(e.target.value)}
-                      placeholder="Enter amount manually"
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-900"
-                      required
-                    />
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Approval Amount (₹) <span className="text-rose-500">*</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={tAddGst}
+                          onChange={(e) => {
+                            setTAddGst(e.target.checked);
+                            if (e.target.checked && (!tGstPercent || Number(tGstPercent) === 0)) {
+                              setTGstPercent('18');
+                            }
+                          }}
+                          className="rounded border-slate-300 text-indigo-600"
+                        />
+                        <span>Add GST</span>
+                      </label>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={tApprovalAmount}
+                        onChange={(e) => setTApprovalAmount(e.target.value)}
+                        placeholder="Auto-fetched or manual"
+                        className="flex-1 min-w-0 px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-900"
+                        required
+                      />
+                      {tAddGst && (
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="any"
+                          value={tGstPercent}
+                          onChange={(e) => setTGstPercent(e.target.value)}
+                          placeholder="18%"
+                          title="GST Percentage (%)"
+                          className="w-16 px-2 py-2 border border-indigo-200 bg-indigo-50/40 rounded-lg text-xs font-mono font-bold text-indigo-900"
+                        />
+                      )}
+                    </div>
+                    {tAddGst && ticketBaseAmtNum > 0 && (
+                      <div className="mt-1 px-2 py-1 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-mono text-indigo-900 flex justify-between">
+                        <span>+GST ({ticketGstPctNum}%): {formatINR(ticketGstAmtNum)}</span>
+                        <span className="font-bold">Total: {formatINR(ticketTotalWithGstNum)}</span>
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -1300,65 +1516,165 @@ export const PaymentDistributionModule: React.FC = () => {
               </div>
 
               <form onSubmit={handleSaveExpense} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Ticket ID <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      list="pd-ticket-list"
-                      value={eTicketId}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setETicketId(val);
-                        const match = paymentTickets.find(
-                          (t) => t.ticketId.trim().toLowerCase() === val.trim().toLowerCase()
-                        );
-                        if (match) {
-                          setEClient(match.client);
-                          setEBranchName(match.branchName);
-                        }
-                      }}
-                      placeholder="Ticket ID"
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-900"
-                      required
-                    />
-                    <datalist id="pd-ticket-list">
-                      {paymentTickets.map((t) => (
-                        <option key={t.ticketId} value={t.ticketId} />
-                      ))}
-                    </datalist>
-                  </div>
+                {(() => {
+                  const cleanKey = eTicketId.trim().toLowerCase();
+                  const linkedTicket = paymentTickets.find(
+                    (t) => t.ticketId.trim().toLowerCase() === cleanKey
+                  );
+                  const linkedJob = findMatchingJobByQuoteOrMaster(eTicketId);
+                  const linkedApproved = linkedTicket
+                    ? Number(linkedTicket.approvalAmount) || 0
+                    : linkedJob
+                    ? getJobGstSummary(linkedJob).totalWithGst || Number(linkedJob.approvedAmount) || 0
+                    : 0;
+                  const alreadyDisbursed = cleanKey ? expenseByTicket[cleanKey] || 0 : 0;
+                  const remainingBal = Math.max(0, Math.round((linkedApproved - alreadyDisbursed) * 100) / 100);
+                  const expBaseNum = Math.max(0, Number(eAmount) || 0);
+                  const expGstPctNum = eAddGst ? Math.max(0, Number(eGstPercent) || 0) : 0;
+                  const expGstAmtNum = eAddGst
+                    ? Math.round(expBaseNum * (expGstPctNum / 100) * 100) / 100
+                    : 0;
+                  const expTotalWithGstNum = Math.round((expBaseNum + expGstAmtNum) * 100) / 100;
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Fund Transfer Date <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="date"
-                      value={eDate}
-                      onChange={(e) => setEDate(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono text-slate-900"
-                      required
-                    />
-                  </div>
+                  return (
+                    <>
+                      {(linkedTicket || linkedJob) && (
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold text-slate-900">
+                              Linked {linkedTicket ? 'Ticket' : 'Quotation'}: {eTicketId}
+                            </span>
+                            <span className="block text-[11px] text-slate-500">
+                              Approved / Quoted: <strong className="font-mono text-slate-800">{formatINR(linkedApproved)}</strong>
+                              {' • '}Disbursed: <strong className="font-mono text-rose-700">{formatINR(alreadyDisbursed)}</strong>
+                              {' • '}Balance: <strong className="font-mono text-emerald-700">{formatINR(remainingBal)}</strong>
+                            </span>
+                          </div>
+                          {remainingBal > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setEAmount(String(remainingBal))}
+                              className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-semibold cursor-pointer"
+                            >
+                              Fill Remaining ({formatINR(remainingBal)})
+                            </button>
+                          )}
+                        </div>
+                      )}
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Amount (₹ Fillable) <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      step="any"
-                      value={eAmount}
-                      onChange={(e) => setEAmount(e.target.value)}
-                      placeholder="Enter amount manually"
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-900"
-                      required
-                    />
-                  </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Ticket ID / Quotation No. <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            list="pd-ticket-list"
+                            value={eTicketId}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setETicketId(val);
+                              const tMatch = paymentTickets.find(
+                                (t) => t.ticketId.trim().toLowerCase() === val.trim().toLowerCase()
+                              );
+                              if (tMatch) {
+                                setEClient(tMatch.client);
+                                setEBranchName(tMatch.branchName);
+                                if (tMatch.branchCode) setEBranchCode(tMatch.branchCode);
+                                if (tMatch.complaintDetails) setEDescription(tMatch.complaintDetails);
+                              } else {
+                                const jMatch = findMatchingJobByQuoteOrMaster(val);
+                                if (jMatch) {
+                                  setEClient(jMatch.bankCompanyName || jMatch.customerName || '');
+                                  setEBranchName(jMatch.branchName || '');
+                                  if (jMatch.branchCode) setEBranchCode(jMatch.branchCode);
+                                  setEDescription(jMatch.workDescriptionSummary || jMatch.requirement || '');
+                                }
+                              }
+                            }}
+                            placeholder="Ticket ID or Quotation No."
+                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-900"
+                            required
+                          />
+                          <datalist id="pd-ticket-list">
+                            {paymentTickets.map((t) => (
+                              <option key={`t-${t.ticketId}`} value={t.ticketId}>
+                                {t.client} ({formatINR(t.approvalAmount)})
+                              </option>
+                            ))}
+                            {jobs.map((j) => (
+                              <option key={`j-${j.masterId}`} value={j.quotationNo || j.masterId}>
+                                Quote: {j.customerName} ({formatINR(getJobGstSummary(j).totalWithGst)})
+                              </option>
+                            ))}
+                          </datalist>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Fund Transfer Date <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="date"
+                            value={eDate}
+                            onChange={(e) => setEDate(e.target.value)}
+                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono text-slate-900"
+                            required
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Amount (₹) <span className="text-rose-500">*</span>
+                            </label>
+                            <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={eAddGst}
+                                onChange={(e) => {
+                                  setEAddGst(e.target.checked);
+                                  if (e.target.checked && (!eGstPercent || Number(eGstPercent) === 0)) {
+                                    setEGstPercent('18');
+                                  }
+                                }}
+                                className="rounded border-slate-300 text-indigo-600"
+                              />
+                              <span>Add GST</span>
+                            </label>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min="1"
+                              step="any"
+                              value={eAmount}
+                              onChange={(e) => setEAmount(e.target.value)}
+                              placeholder="Enter amount manually"
+                              className="flex-1 min-w-0 px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-900"
+                              required
+                            />
+                            {eAddGst && (
+                              <input
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="any"
+                                value={eGstPercent}
+                                onChange={(e) => setEGstPercent(e.target.value)}
+                                placeholder="18%"
+                                title="GST Percentage (%)"
+                                className="w-16 px-2 py-2 border border-indigo-200 bg-indigo-50/40 rounded-lg text-xs font-mono font-bold text-indigo-900"
+                              />
+                            )}
+                          </div>
+                          {eAddGst && expBaseNum > 0 && (
+                            <div className="mt-1 px-2 py-1 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-mono text-indigo-900 flex justify-between">
+                              <span>+GST ({expGstPctNum}%): {formatINR(expGstAmtNum)}</span>
+                              <span className="font-bold">Total: {formatINR(expTotalWithGstNum)}</span>
+                            </div>
+                          )}
+                        </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Client</label>
@@ -1558,7 +1874,10 @@ export const PaymentDistributionModule: React.FC = () => {
                       className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs text-slate-900"
                     />
                   </div>
-                </div>
+                      </div>
+                    </>
+                  );
+                })()}
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                   <button

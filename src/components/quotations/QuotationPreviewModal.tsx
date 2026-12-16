@@ -53,7 +53,12 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
   const stateStr = (job.state || job.cityState || '').toLowerCase();
   const effectiveGstType: GstType =
     job.gstType || (stateStr.includes('rajasthan') ? 'CGST_SGST' : 'IGST');
-  const totals = calculateQuotationBoqTotals(items, effectiveGstType, job.roundOff || 0);
+  const totals = calculateQuotationBoqTotals(
+    items,
+    effectiveGstType,
+    job.roundOff || 0,
+    job.gstPercent
+  );
   const terms = job.quotationTerms || DEFAULT_QUOTATION_TERMS;
   const dashAmt = '₹ -';
 
@@ -256,27 +261,39 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
 
         <div className="sm:col-span-5 print:col-span-5 border border-slate-300 rounded-lg overflow-hidden text-xs print:text-[10.5px]">
           <div className="grid grid-cols-2 border-b border-slate-200 px-2.5 py-1 bg-slate-50">
-            <span className="font-bold text-slate-800">SUBTOTAL (Gross Value)</span>
+            <span className="font-bold text-slate-800">SUBTOTAL (Basic)</span>
             <span className="text-right font-mono font-bold tabular-nums">
               {formatNumberIN(totals.subtotal)}
             </span>
           </div>
           <div className="grid grid-cols-2 border-b border-slate-200 px-2.5 py-0.5">
-            <span className="text-slate-600">SGST 9%</span>
+            <span className="text-slate-600">
+              SGST {effectiveGstType === 'CGST_SGST' ? totals.halfGstPercent : 9}%
+            </span>
             <span className="text-right font-mono tabular-nums">
               {totals.sgstAmount > 0 ? formatNumberIN(totals.sgstAmount) : dashAmt}
             </span>
           </div>
           <div className="grid grid-cols-2 border-b border-slate-200 px-2.5 py-0.5">
-            <span className="text-slate-600">CGST 9%</span>
+            <span className="text-slate-600">
+              CGST {effectiveGstType === 'CGST_SGST' ? totals.halfGstPercent : 9}%
+            </span>
             <span className="text-right font-mono tabular-nums">
               {totals.cgstAmount > 0 ? formatNumberIN(totals.cgstAmount) : dashAmt}
             </span>
           </div>
           <div className="grid grid-cols-2 border-b border-slate-200 px-2.5 py-0.5">
-            <span className="text-slate-600">IGST 18%</span>
+            <span className="text-slate-600">
+              IGST {effectiveGstType === 'IGST' ? totals.gstPercent : 18}%
+            </span>
             <span className="text-right font-mono font-semibold text-slate-900 tabular-nums">
               {totals.igstAmount > 0 ? formatNumberIN(totals.igstAmount) : dashAmt}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 border-b border-slate-200 px-2.5 py-0.5 bg-indigo-50/40">
+            <span className="text-indigo-900 font-semibold">GST Added ({totals.gstPercent}%)</span>
+            <span className="text-right font-mono font-bold text-indigo-900 tabular-nums">
+              {totals.gstAmount > 0 ? formatNumberIN(totals.gstAmount) : dashAmt}
             </span>
           </div>
           <div className="grid grid-cols-2 border-b border-slate-200 px-2.5 py-0.5">

@@ -46,11 +46,36 @@ export const SERVICE_TYPES = [
 ] as const;
 export type ServiceType = typeof SERVICE_TYPES[number];
 
-export const UOM_OPTIONS = ['Nos', 'Sqft', 'Rft', 'Mtr', 'Set', 'LS', 'Kg', 'Ltr', 'Hours', 'Days'] as const;
+export const UOM_OPTIONS = [
+  'Nos',
+  'Nos.',
+  'Pair',
+  'Sqft',
+  'SQFT',
+  'Rft',
+  'RFT',
+  'Mtr',
+  'MTR',
+  'Box',
+  'Lsum',
+  'LS',
+  'Set',
+  'Kg',
+  'Ltr',
+  'Bag',
+  'Pkt',
+  'Roll',
+  'Cubic Ft',
+  'Per Day',
+  'Length (7 Feet)',
+  'Hours',
+  'Days',
+] as const;
 export const RC_NRC_OPTIONS = ['RC', 'NRC'] as const;
 export const VERBAL_MAIL_STATUSES = ['Pending', 'Done', 'NA'] as const;
 export type VerbalMailStatus = typeof VERBAL_MAIL_STATUSES[number];
 export type GstType = 'IGST' | 'CGST_SGST' | 'NONE';
+export type WcrItemCategory = 'Carpenter' | 'Electrical' | 'Civil' | 'Plumber' | 'Add +';
 
 export interface QuotationLineItem {
   id: string;
@@ -63,6 +88,8 @@ export interface QuotationLineItem {
   unitPrice: number;
   total: number;
   grossValue: number;
+  catalogCategory?: WcrItemCategory;
+  catalogItemCode?: string;
 }
 
 export interface QuotationTerms {
@@ -136,7 +163,11 @@ export interface PaymentDistTicket {
   branchCode: string;
   branchAddress: string;
   complaintDetails: string;
-  approvalAmount: number; // Manually fillable — never auto-filled
+  approvalAmount: number; // Manually fillable — never auto-filled (can be auto-fetched from Quotation)
+  addGst?: boolean;
+  gstPercent?: number;
+  gstAmount?: number;
+  totalWithGst?: number;
   callStatus: 'Open' | 'In Progress' | 'Pending Approval' | 'Pending' | 'Done';
   clientApprovalRef: string;
   remarks: string;
@@ -153,6 +184,10 @@ export interface PaymentDistExpense {
   description: string;
   paidToVendor: string;
   amount: number; // Manually fillable — never auto-filled
+  addGst?: boolean;
+  gstPercent?: number;
+  gstAmount?: number;
+  totalWithGst?: number;
   paymentMode: PaymentMode | 'Cash';
   paymentReference: string;
   billProofName?: string;
@@ -322,7 +357,8 @@ export interface JobRecord {
   // Official Line-Item BOQ Quotation Support
   workDescriptionSummary?: string; // Overall work summary e.g. "Electrical, Carpentry and Plumber Work"
   quotationItems?: QuotationLineItem[];
-  gstType?: GstType;             // IGST (18%) vs CGST_SGST (9%+9%) vs NONE
+  gstType?: GstType;             // IGST vs CGST_SGST vs NONE
+  gstPercent?: number;           // Explicit / custom GST rate % (default 18 when GST enabled, 0 when NONE)
   roundOff?: number;
   quotationTerms?: QuotationTerms;
 

@@ -46,7 +46,12 @@ function renderQuotationToDoc(doc: jsPDF, job: JobRecord) {
   const stateStr = (job.state || job.cityState || '').toLowerCase();
   const effectiveGstType: GstType =
     job.gstType || (stateStr.includes('rajasthan') ? 'CGST_SGST' : 'IGST');
-  const totals = calculateQuotationBoqTotals(items, effectiveGstType, job.roundOff || 0);
+  const totals = calculateQuotationBoqTotals(
+    items,
+    effectiveGstType,
+    job.roundOff || 0,
+    job.gstPercent
+  );
   const terms = job.quotationTerms || DEFAULT_QUOTATION_TERMS;
 
   const quoteNo = job.quotationNo || job.masterId;
@@ -292,16 +297,25 @@ function renderQuotationToDoc(doc: jsPDF, job: JobRecord) {
   doc.text(`Branch: ${RENOWORLD_COMPANY.bankBranch}`, margin + 3, y + 25.5);
 
   // Right: Tax Summary Box
+  const sgstLabel =
+    effectiveGstType === 'CGST_SGST' ? `SGST ${totals.halfGstPercent}%` : 'SGST 9%';
+  const cgstLabel =
+    effectiveGstType === 'CGST_SGST' ? `CGST ${totals.halfGstPercent}%` : 'CGST 9%';
+  const igstLabel =
+    effectiveGstType === 'IGST' ? `IGST ${totals.gstPercent}%` : 'IGST 18%';
+  const taxBoxHExtended = 39;
+
   const taxRows: [string, string, boolean][] = [
-    ['SUBTOTAL (Gross Value)', `Rs. ${formatNumberIN(totals.subtotal)}`, true],
-    ['SGST 9%', totals.sgstAmount > 0 ? `Rs. ${formatNumberIN(totals.sgstAmount)}` : 'Rs. -', false],
-    ['CGST 9%', totals.cgstAmount > 0 ? `Rs. ${formatNumberIN(totals.cgstAmount)}` : 'Rs. -', false],
-    ['IGST 18%', totals.igstAmount > 0 ? `Rs. ${formatNumberIN(totals.igstAmount)}` : 'Rs. -', false],
+    ['SUBTOTAL (Basic)', `Rs. ${formatNumberIN(totals.subtotal)}`, true],
+    [sgstLabel, totals.sgstAmount > 0 ? `Rs. ${formatNumberIN(totals.sgstAmount)}` : 'Rs. -', false],
+    [cgstLabel, totals.cgstAmount > 0 ? `Rs. ${formatNumberIN(totals.cgstAmount)}` : 'Rs. -', false],
+    [igstLabel, totals.igstAmount > 0 ? `Rs. ${formatNumberIN(totals.igstAmount)}` : 'Rs. -', false],
+    [`GST Added (${totals.gstPercent}%)`, totals.gstAmount > 0 ? `Rs. ${formatNumberIN(totals.gstAmount)}` : 'Rs. 0.00', true],
     ['Round Off', totals.roundOff !== 0 ? `Rs. ${formatNumberIN(totals.roundOff)}` : 'Rs. -', false],
   ];
 
   doc.setFillColor(255, 255, 255);
-  doc.rect(taxX, y, taxW, taxBoxH, 'D');
+  doc.rect(taxX, y, taxW, taxBoxHExtended, 'D');
   let ty = y;
   taxRows.forEach(([label, val, bold], idx) => {
     if (idx === 0) {
@@ -320,20 +334,20 @@ function renderQuotationToDoc(doc: jsPDF, job: JobRecord) {
 
   // Final Total Row
   doc.setFillColor(241, 245, 249);
-  doc.rect(taxX, ty, taxW, 8, 'FD');
+  doc.rect(taxX, ty, taxW, 7.8, 'FD');
   doc.setDrawColor(15, 23, 42);
   doc.setLineWidth(0.5);
   doc.line(taxX, ty, taxX + taxW, ty);
   doc.setLineWidth(0.2);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('TOTAL QUOTE AMOUNT', taxX + 2.5, ty + 5.2);
-  doc.text(`Rs. ${formatNumberIN(totals.totalQuoteAmount)}`, taxX + taxW - 2.5, ty + 5.2, {
+  doc.setFontSize(8.2);
+  doc.text('TOTAL WITH GST', taxX + 2.5, ty + 5.1);
+  doc.text(`Rs. ${formatNumberIN(totals.totalQuoteAmount)}`, taxX + taxW - 2.5, ty + 5.1, {
     align: 'right',
   });
 
-  y += taxBoxH + 4;
+  y += taxBoxHExtended + 4;
 
   // -------------------------------------------------------------------------
   // 6. DECLARATION & TERMS & CONDITIONS
@@ -780,13 +794,26 @@ export function generatePaymentVoucherPDFPayload(
     ? `${expense.fundTransferDate.slice(8, 10)}/${expense.fundTransferDate.slice(5, 7)}/${expense.fundTransferDate.slice(0, 4)}`
     : expense.fundTransferDate || '-';
 
+  const hasExpGst = Boolean(expense.addGst) || (Number(expense.gstAmount) || 0) > 0;
+  const expBaseAmt = Number(expense.amount) || 0;
+  const expGstPct = hasExpGst ? Number(expense.gstPercent) || 18 : 0;
+  const expGstAmt = hasExpGst
+    ? Number(expense.gstAmount) || Math.round(expBaseAmt * (expGstPct / 100) * 100) / 100
+    : 0;
+  const expTotalWithGst = Number(expense.totalWithGst) || Math.round((expBaseAmt + expGstAmt) * 100) / 100;
+
   const metaRows = [
     ['Voucher No.', expense.voucherNo || '-', 'Voucher Date', fmtDate],
     ['Ticket ID', expense.ticketId || '-', 'Client', expense.client || ticket?.client || '-'],
     ['Branch Name', expense.branchName || ticket?.branchName || '-', 'Branch Code', expense.branchCode ?? ticket?.branchCode ?? ''],
     ['Expense Head', expense.expenseHead || '-', 'Paid To / Vendor', expense.paidToVendor || '-'],
     ['Description', expense.description || '-', 'Payment Mode', expense.paymentMode || 'UPI'],
-    ['Payment Reference', expense.paymentReference || '-', 'Amount', `Rs. ${formatNumberIN(expense.amount || 0)}`],
+    [
+      'Payment Reference',
+      expense.paymentReference || '-',
+      hasExpGst ? 'Total (Incl. GST)' : 'Amount',
+      `Rs. ${formatNumberIN(expTotalWithGst)}`,
+    ],
   ];
 
   autoTable(doc, {
@@ -810,15 +837,22 @@ export function generatePaymentVoucherPDFPayload(
 
   y = ((doc as any).lastAutoTable?.finalY || y + 40) + 6;
 
+  const voucherBody: [string, string][] = [
+    [expense.description || expense.expenseHead || '-', `Rs. ${formatNumberIN(expBaseAmt)}`],
+  ];
+  if (hasExpGst) {
+    voucherBody.push([`Add: GST (${expGstPct}%)`, `Rs. ${formatNumberIN(expGstAmt)}`]);
+    voucherBody.push(['TOTAL EXPENSE (WITH GST)', `Rs. ${formatNumberIN(expTotalWithGst)}`]);
+  } else {
+    voucherBody.push(['', '']);
+    voucherBody.push(['TOTAL EXPENSE', `Rs. ${formatNumberIN(expBaseAmt)}`]);
+  }
+
   autoTable(doc, {
     startY: y,
     margin: { left: margin, right: margin },
     head: [['Particular (Technician / Vendor / Material / Travel)', 'Amount (INR)']],
-    body: [
-      [expense.description || expense.expenseHead || '-', `Rs. ${formatNumberIN(expense.amount || 0)}`],
-      ['', ''],
-      ['TOTAL EXPENSE', `Rs. ${formatNumberIN(expense.amount || 0)}`],
-    ],
+    body: voucherBody,
     theme: 'grid',
     headStyles: {
       fillColor: [31, 78, 120],
@@ -842,7 +876,7 @@ export function generatePaymentVoucherPDFPayload(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(`Amount in Words :- ${amountToWordsINR(expense.amount || 0)}`, margin, y);
+  doc.text(`Amount in Words :- ${amountToWordsINR(expTotalWithGst)}`, margin, y);
 
   y += 16;
   doc.setFont('helvetica', 'normal');

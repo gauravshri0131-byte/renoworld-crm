@@ -28,6 +28,7 @@ import {
   VerbalMailStatus,
 } from '../../types';
 import { formatINR } from '../../utils/formatters';
+import { getJobGstSummary } from '../../data/mockData';
 
 interface ApprovalsModuleProps {
   onSelectJob: (job: JobRecord) => void;
@@ -637,20 +638,30 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
                     ))}
                   </select>
 
-                  {activeSelectedJob && (
-                    <div className="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 flex items-center justify-between">
-                      <div>
-                        <span className="font-semibold text-slate-800">{activeSelectedJob.customerName}</span>
-                        <span className="block text-slate-500">{activeSelectedJob.serviceType}</span>
+                  {activeSelectedJob && (() => {
+                    const qGst = getJobGstSummary(activeSelectedJob);
+                    return (
+                      <div className="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="font-semibold text-slate-800">{activeSelectedJob.customerName}</span>
+                          <span className="block text-slate-500">{activeSelectedJob.serviceType}</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[10px] text-slate-400 uppercase block">
+                            Quoted {qGst.gstAmount > 0 ? `(Incl. ${qGst.gstPercent}% GST)` : '(Basic)'}
+                          </span>
+                          <span className="font-mono font-bold text-slate-900">
+                            {formatINR(qGst.totalWithGst)}
+                          </span>
+                          {qGst.gstAmount > 0 && (
+                            <span className="block text-[10px] font-mono text-slate-500">
+                              Basic: {formatINR(qGst.basicAmount)} + GST: {formatINR(qGst.gstAmount)}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-right">
-                        <span className="text-[10px] text-slate-400 uppercase block">Quoted Value</span>
-                        <span className="font-mono font-bold text-slate-900">
-                          {formatINR(activeSelectedJob.quotationAmount || 0)}
-                        </span>
-                      </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -750,54 +761,92 @@ export const ApprovalsModule: React.FC<ApprovalsModuleProps> = ({
                     </select>
                   </div>
 
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-xs font-medium text-slate-700">
-                        Official Client PO Number
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setPoNo(generateNextPoNo())}
-                        className="text-[10px] font-bold text-indigo-600 hover:underline cursor-pointer"
-                      >
-                        Auto Next
-                      </button>
-                    </div>
-                    <input
-                      type="text"
-                      value={poNo}
-                      onChange={(e) => setPoNo(e.target.value)}
-                      placeholder="e.g. PO-33421"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                    />
-                  </div>
+                  {(() => {
+                    const isPoNotRequired = poStatus === 'Not Required' || approvalStatus === 'Rejected';
+                    const disabledInputClass = isPoNotRequired
+                      ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-70 select-none'
+                      : 'bg-white text-slate-800 border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900';
 
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      PO Value (INR ₹)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={poAmount || ''}
-                      onChange={(e) => setPoAmount(Number(e.target.value))}
-                      placeholder="Enter PO amount manually"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                    />
-                  </div>
+                    return (
+                      <>
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label
+                              className={`block text-xs font-medium ${
+                                isPoNotRequired ? 'text-slate-400' : 'text-slate-700'
+                              }`}
+                            >
+                              Official Client PO Number
+                            </label>
+                            <button
+                              type="button"
+                              disabled={isPoNotRequired}
+                              onClick={() => setPoNo(generateNextPoNo())}
+                              className={`text-[10px] font-bold ${
+                                isPoNotRequired
+                                  ? 'text-slate-300 cursor-not-allowed'
+                                  : 'text-indigo-600 hover:underline cursor-pointer'
+                              }`}
+                            >
+                              Auto Next
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            disabled={isPoNotRequired}
+                            value={isPoNotRequired ? poNo || 'NA' : poNo}
+                            onChange={(e) => setPoNo(e.target.value)}
+                            placeholder={isPoNotRequired ? 'Not Required' : 'e.g. PO-33421'}
+                            className={`w-full px-3 py-2 border rounded-lg text-xs font-mono ${disabledInputClass}`}
+                          />
+                        </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      PO Issue Date {approvalStatus !== 'Rejected' && (poStatus === 'Received' || poNo.trim().length > 0) && <span className="text-rose-500">*</span>}
-                    </label>
-                    <input
-                      type="date"
-                      value={poDate}
-                      onChange={(e) => setPoDate(e.target.value)}
-                      required={approvalStatus !== 'Rejected' && (poStatus === 'Received' || poNo.trim().length > 0)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                    />
-                  </div>
+                        <div>
+                          <label
+                            className={`block text-xs font-medium mb-1 ${
+                              isPoNotRequired ? 'text-slate-400' : 'text-slate-700'
+                            }`}
+                          >
+                            PO Value (INR ₹)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            disabled={isPoNotRequired}
+                            value={isPoNotRequired ? '' : poAmount || ''}
+                            onChange={(e) => setPoAmount(Number(e.target.value))}
+                            placeholder={isPoNotRequired ? 'Not Required' : 'Enter PO amount manually'}
+                            className={`w-full px-3 py-2 border rounded-lg text-xs font-mono font-bold ${disabledInputClass}`}
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            className={`block text-xs font-medium mb-1 ${
+                              isPoNotRequired ? 'text-slate-400' : 'text-slate-700'
+                            }`}
+                          >
+                            PO Issue Date{' '}
+                            {!isPoNotRequired &&
+                              (poStatus === 'Received' || poNo.trim().length > 0) && (
+                                <span className="text-rose-500">*</span>
+                              )}
+                          </label>
+                          <input
+                            type="date"
+                            disabled={isPoNotRequired}
+                            value={isPoNotRequired ? '' : poDate}
+                            onChange={(e) => setPoDate(e.target.value)}
+                            required={
+                              !isPoNotRequired &&
+                              (poStatus === 'Received' || poNo.trim().length > 0)
+                            }
+                            className={`w-full px-3 py-2 border rounded-lg text-xs font-mono ${disabledInputClass}`}
+                          />
+                        </div>
+                      </>
+                    );
+                  })()}
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { JobRecord, CURRENT_STATUSES, PipelineStatus } from '../../types';
 import { formatINR } from '../../utils/formatters';
+import { getJobGstSummary } from '../../data/mockData';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { QuotationPreviewModal } from '../quotations/QuotationPreviewModal';
@@ -287,12 +288,32 @@ export const MasterIdInspectorDrawer: React.FC<MasterIdInspectorDrawerProps> = (
                       <span className="text-slate-800">{job.quotationValidity || 'NA'}</span>
                     </div>
                   </div>
-                  <div>
-                    <span className="text-slate-400 block text-[11px]">Quoted Amount (Basic)</span>
-                    <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
-                      {job.quotationAmount ? formatINR(job.quotationAmount) : '—'}
-                    </span>
-                  </div>
+                  {(() => {
+                    const qGst = getJobGstSummary(job);
+                    return (
+                      <div className="space-y-1.5">
+                        <div>
+                          <span className="text-slate-400 block text-[11px]">Quoted Amount (Basic)</span>
+                          <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
+                            {qGst.basicAmount ? formatINR(qGst.basicAmount) : '—'}
+                          </span>
+                        </div>
+                        {qGst.basicAmount > 0 && (
+                          <div className="flex items-center justify-between text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                            <span className="text-slate-600">
+                              GST Added ({qGst.gstPercent}%):{' '}
+                              <strong className="font-mono text-indigo-700">
+                                {formatINR(qGst.gstAmount)}
+                              </strong>
+                            </span>
+                            <span className="text-slate-900 font-bold font-mono">
+                              Total: {formatINR(qGst.totalWithGst)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   <div>
                     <span className="text-slate-400 block text-[11px]">Quotation Status</span>
                     <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">

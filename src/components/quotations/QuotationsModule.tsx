@@ -37,6 +37,7 @@ import { formatINR } from '../../utils/formatters';
 import {
   DEFAULT_QUOTATION_TERMS,
   calculateQuotationBoqTotals,
+  getJobGstSummary,
 } from '../../data/mockData';
 import {
   exportOfficialQuotationExcel,
@@ -70,7 +71,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
   onSelectJob,
   canManageQuotations = true,
 }) => {
-  const { jobs, addJob, saveQuotation, deleteJob, saveOutputToVault, generateNextQuotationNo, generateNextMasterId, incompleteWcrJob } = useData();
+  const { jobs, addJob, saveQuotation, deleteJob, saveOutputToVault, generateNextQuotationNo, generateNextMasterId } = useData();
   const { showToast } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -95,6 +96,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
   const [quotationStatus, setQuotationStatus] = useState<QuotationStatus>('Sent');
   const [validity, setValidity] = useState('NA');
   const [gstType, setGstType] = useState<GstType>('IGST');
+  const [gstPercent, setGstPercent] = useState<number>(18);
   const [roundOff, setRoundOff] = useState<number>(0);
   const [boqItems, setBoqItems] = useState<QuotationLineItem[]>([]);
   const [terms, setTerms] = useState<QuotationTerms>(DEFAULT_QUOTATION_TERMS);
@@ -141,6 +143,13 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
     const defaultGst: GstType =
       jobToQuote.gstType || (stateStr.includes('rajasthan') ? 'CGST_SGST' : 'IGST');
     setGstType(defaultGst);
+    setGstPercent(
+      defaultGst === 'NONE'
+        ? 0
+        : jobToQuote.gstPercent !== undefined
+        ? Number(jobToQuote.gstPercent)
+        : 18
+    );
     setRoundOff(jobToQuote.roundOff || 0);
     setTerms(jobToQuote.quotationTerms || DEFAULT_QUOTATION_TERMS);
     setRemarks(jobToQuote.remarks || '');
@@ -190,6 +199,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
       setQuotationStatus('Sent');
       setValidity('NA');
       setGstType('IGST');
+      setGstPercent(18);
       setRoundOff(0);
       setBoqItems([createEmptyLineItem(1)]);
       setTerms(DEFAULT_QUOTATION_TERMS);
@@ -249,7 +259,26 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
     setQuotedAmount(Math.round(newSubtotal * 100) / 100);
   };
 
-  const boqTotals = calculateQuotationBoqTotals(boqItems, gstType, roundOff);
+  const hasPopulatedBoq = boqItems.some(
+    (it) => it.description.trim().length > 0 && (Number(it.grossValue) || 0) > 0
+  );
+  const effectiveItemsForTotals: QuotationLineItem[] = hasPopulatedBoq
+    ? boqItems
+    : [
+        {
+          id: 'lump-sum-calc',
+          sn: 1,
+          description: workSummary || 'Quotation',
+          hsnCode: '995419',
+          uom: 'LS',
+          rcNrc: 'RC',
+          qty: 1,
+          unitPrice: Number(quotedAmount) || 0,
+          total: Number(quotedAmount) || 0,
+          grossValue: Number(quotedAmount) || 0,
+        },
+      ];
+  const boqTotals = calculateQuotationBoqTotals(effectiveItemsForTotals, gstType, roundOff, gstPercent);
 
   const saveQuoteAndOptionallyPreview = (openPreview = false) => {
     if (!selectedMasterId) {
@@ -261,21 +290,6 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
       showToast(
         'Quote Date Required',
         'Please enter the mandatory Quotation Date before saving or continuing.',
-        'error'
-      );
-      return;
-    }
-
-    const existingTarget = selectedMasterId === '__NEW__' ? undefined : jobs.find((j) => j.masterId === selectedMasterId);
-    const isCreatingNewWcrRecord = !existingTarget || (!existingTarget.wcrNo && !existingTarget.quotationNo);
-    if (
-      isCreatingNewWcrRecord &&
-      incompleteWcrJob &&
-      selectedMasterId !== incompleteWcrJob.masterId
-    ) {
-      showToast(
-        'Complete Previous WCR First',
-        `WCR ${incompleteWcrJob.wcrNo || incompleteWcrJob.quotationNo || incompleteWcrJob.masterId} is still incomplete. Complete the previous WCR before generating another WCR via a new Quotation.`,
         'error'
       );
       return;
@@ -330,6 +344,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
         quotationValidity: validity,
         quotationItems: cleanItems,
         gstType,
+        gstPercent: gstType === 'NONE' ? 0 : Number(gstPercent) || 0,
         roundOff: Number(roundOff) || 0,
         quotationTerms: terms,
         advanceAmount: Number(advanceAmount) || 0,
@@ -356,6 +371,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
         description: workSummary,
         quotationItems: cleanItems,
         gstType,
+        gstPercent: gstType === 'NONE' ? 0 : Number(gstPercent) || 0,
         roundOff: Number(roundOff) || 0,
         quotationTerms: terms,
         advanceAmount: Number(advanceAmount) || 0,
@@ -380,6 +396,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
           requirement: workSummary || targetJob.requirement,
           quotationItems: cleanItems,
           gstType,
+          gstPercent: gstType === 'NONE' ? 0 : Number(gstPercent) || 0,
           roundOff: Number(roundOff) || 0,
           quotationTerms: terms,
           advanceAmount: Number(advanceAmount) || 0,
@@ -392,7 +409,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
 
     showToast(
       'Official Quotation Saved',
-      `${quotationNo} (${cleanItems.length} items, Subtotal ${formatINR(finalBasicAmount)}) synced to ${effectiveMasterId}.`,
+      `${quotationNo} (${cleanItems.length} items, Basic ${formatINR(finalBasicAmount)}, GST ${formatINR(boqTotals.gstAmount)}, Total ${formatINR(boqTotals.totalQuoteAmount)}) synced to ${effectiveMasterId}.`,
       'success'
     );
 
@@ -557,16 +574,10 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
             <tbody className="divide-y divide-slate-100">
               {filteredJobs.length > 0 ? (
                 filteredJobs.map((j) => {
-                  const stateStr = (j.state || j.cityState || '').toLowerCase();
-                  const effectiveGst: GstType =
-                    j.gstType || (stateStr.includes('rajasthan') ? 'CGST_SGST' : 'IGST');
                   const itemCnt = j.quotationItems?.length || 0;
-                  const subAmt =
-                    j.quotationItems && j.quotationItems.length > 0
-                      ? j.quotationItems.reduce((s, it) => s + (Number(it.grossValue) || 0), 0)
-                      : j.quotationAmount || 0;
-                  const gstMult = effectiveGst === 'NONE' ? 1 : 1.18;
-                  const totalInclGst = Math.round((subAmt * gstMult + (j.roundOff || 0)) * 100) / 100;
+                  const gstSummary = getJobGstSummary(j);
+                  const subAmt = gstSummary.basicAmount;
+                  const totalInclGst = gstSummary.totalWithGst;
 
                   return (
                     <tr
@@ -620,12 +631,12 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                       <td className="py-3.5 px-4 font-mono font-bold text-slate-900 tabular-nums">
                         <div className="flex flex-col">
                           <span>{formatINR(totalInclGst)}</span>
-                          <span className="text-[10px] text-slate-400 font-normal">
-                            {effectiveGst === 'CGST_SGST'
-                              ? 'CGST 9% + SGST 9%'
-                              : effectiveGst === 'IGST'
-                              ? 'IGST 18%'
-                              : 'No Tax'}
+                          <span className="text-[10px] text-slate-500 font-normal">
+                            {gstSummary.gstType === 'NONE' || gstSummary.gstPercent === 0
+                              ? 'No GST (0%)'
+                              : gstSummary.gstType === 'CGST_SGST'
+                              ? `+ ${formatINR(gstSummary.gstAmount)} (${gstSummary.halfGstPercent}% CGST + ${gstSummary.halfGstPercent}% SGST)`
+                              : `+ ${formatINR(gstSummary.gstAmount)} (IGST ${gstSummary.gstPercent}%)`}
                           </span>
                         </div>
                       </td>
@@ -1157,33 +1168,78 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                 {/* GST & Totals Summary Box + Remarks */}
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
                   <div className="md:col-span-7 space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          GST Regime
-                        </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="sm:col-span-2">
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="block text-xs font-medium text-slate-700">
+                            GST Regime
+                          </label>
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={gstType !== 'NONE'}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setGstType('IGST');
+                                  setGstPercent((prev) => (prev > 0 ? prev : 18));
+                                } else {
+                                  setGstType('NONE');
+                                  setGstPercent(0);
+                                }
+                              }}
+                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <span>Add GST</span>
+                          </label>
+                        </div>
                         <select
                           value={gstType}
-                          onChange={(e) => setGstType(e.target.value as GstType)}
+                          onChange={(e) => {
+                            const val = e.target.value as GstType;
+                            setGstType(val);
+                            if (val === 'NONE') {
+                              setGstPercent(0);
+                            } else {
+                              setGstPercent((prev) => (prev > 0 ? prev : 18));
+                            }
+                          }}
                           className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800"
                         >
-                          <option value="IGST">IGST 18% (Out-of-Rajasthan)</option>
-                          <option value="CGST_SGST">CGST 9% + SGST 9% (Intra-Rajasthan)</option>
+                          <option value="IGST">IGST {gstType === 'IGST' ? gstPercent : 18}% (Out-of-Rajasthan)</option>
+                          <option value="CGST_SGST">CGST + SGST {gstType === 'CGST_SGST' ? gstPercent : 18}% (Intra-Rajasthan)</option>
                           <option value="NONE">No GST (0%)</option>
                         </select>
                       </div>
 
                       <div>
                         <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Round Off (₹)
+                          GST % &amp; Round Off
                         </label>
-                        <input
-                          type="number"
-                          step="any"
-                          value={roundOff}
-                          onChange={(e) => setRoundOff(Number(e.target.value))}
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800"
-                        />
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="any"
+                            disabled={gstType === 'NONE'}
+                            value={gstType === 'NONE' ? 0 : gstPercent}
+                            onChange={(e) => setGstPercent(Math.max(0, Number(e.target.value) || 0))}
+                            title="GST Percentage (%)"
+                            placeholder="18%"
+                            className={`w-full px-2 py-2 border border-slate-200 rounded-lg text-xs font-mono ${
+                              gstType === 'NONE' ? 'bg-slate-100 text-slate-400' : 'bg-white text-slate-800'
+                            }`}
+                          />
+                          <input
+                            type="number"
+                            step="any"
+                            value={roundOff}
+                            onChange={(e) => setRoundOff(Number(e.target.value))}
+                            title="Round Off (₹)"
+                            placeholder="Round"
+                            className="w-full px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800"
+                          />
+                        </div>
                       </div>
                     </div>
 
@@ -1246,7 +1302,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                   {/* Totals Card */}
                   <div className="md:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
                     <div className="flex justify-between">
-                      <span className="text-slate-600 font-medium">SUBTOTAL (Gross Value)</span>
+                      <span className="text-slate-600 font-medium">BASIC / SUBTOTAL</span>
                       <span className="font-mono font-bold text-slate-900 tabular-nums">
                         {formatINR(boqTotals.subtotal)}
                       </span>
@@ -1254,28 +1310,32 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                     {gstType === 'CGST_SGST' ? (
                       <>
                         <div className="flex justify-between text-slate-600">
-                          <span>SGST 9%</span>
+                          <span>SGST {boqTotals.halfGstPercent}%</span>
                           <span className="font-mono tabular-nums">{formatINR(boqTotals.sgstAmount)}</span>
                         </div>
                         <div className="flex justify-between text-slate-600">
-                          <span>CGST 9%</span>
+                          <span>CGST {boqTotals.halfGstPercent}%</span>
                           <span className="font-mono tabular-nums">{formatINR(boqTotals.cgstAmount)}</span>
                         </div>
                       </>
                     ) : gstType === 'IGST' ? (
                       <div className="flex justify-between text-slate-600">
-                        <span>IGST 18%</span>
+                        <span>IGST {boqTotals.gstPercent}%</span>
                         <span className="font-mono font-semibold text-slate-800 tabular-nums">
                           {formatINR(boqTotals.igstAmount)}
                         </span>
                       </div>
                     ) : null}
+                    <div className="flex justify-between text-indigo-700 font-semibold">
+                      <span>GST Amount Added ({boqTotals.gstPercent}%)</span>
+                      <span className="font-mono tabular-nums">+{formatINR(boqTotals.gstAmount)}</span>
+                    </div>
                     <div className="flex justify-between text-slate-600">
                       <span>Round Off</span>
                       <span className="font-mono tabular-nums">{formatINR(boqTotals.roundOff)}</span>
                     </div>
                     <div className="pt-2 border-t border-slate-300 flex justify-between items-center text-sm font-extrabold text-slate-900">
-                      <span>TOTAL QUOTE AMOUNT</span>
+                      <span>TOTAL WITH GST</span>
                       <span className="font-mono text-indigo-700 tabular-nums">
                         {formatINR(boqTotals.totalQuoteAmount)}
                       </span>

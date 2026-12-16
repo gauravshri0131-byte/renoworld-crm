@@ -85,23 +85,87 @@ export const DEMO_USERS: Record<string, UserProfile> = {
 export function calculateQuotationBoqTotals(
   items: QuotationLineItem[] = [],
   gstType: GstType = 'IGST',
-  roundOff = 0
+  roundOff = 0,
+  gstPercent?: number
 ) {
   const subtotal = items.reduce((sum, item) => sum + (Number(item.grossValue) || 0), 0);
   const roundedSubtotal = Math.round(subtotal * 100) / 100;
-  const sgstAmount = gstType === 'CGST_SGST' ? Math.round(roundedSubtotal * 0.09 * 100) / 100 : 0;
-  const cgstAmount = gstType === 'CGST_SGST' ? Math.round(roundedSubtotal * 0.09 * 100) / 100 : 0;
-  const igstAmount = gstType === 'IGST' ? Math.round(roundedSubtotal * 0.18 * 100) / 100 : 0;
+  const effectivePercent =
+    gstType === 'NONE'
+      ? 0
+      : gstPercent !== undefined && !isNaN(Number(gstPercent))
+      ? Math.max(0, Number(gstPercent))
+      : 18;
+  const totalTax = Math.round(roundedSubtotal * (effectivePercent / 100) * 100) / 100;
+  const sgstAmount =
+    gstType === 'CGST_SGST' ? Math.round((totalTax / 2) * 100) / 100 : 0;
+  const cgstAmount =
+    gstType === 'CGST_SGST' ? Math.round((totalTax - sgstAmount) * 100) / 100 : 0;
+  const igstAmount = gstType === 'IGST' ? totalTax : 0;
+  const gstAmount = Math.round((sgstAmount + cgstAmount + igstAmount) * 100) / 100;
+  const halfGstPercent = Math.round((effectivePercent / 2) * 100) / 100;
   const totalQuoteAmount =
-    Math.round((roundedSubtotal + sgstAmount + cgstAmount + igstAmount + (Number(roundOff) || 0)) * 100) / 100;
+    Math.round((roundedSubtotal + gstAmount + (Number(roundOff) || 0)) * 100) / 100;
 
   return {
     subtotal: roundedSubtotal,
     sgstAmount,
     cgstAmount,
     igstAmount,
+    gstAmount,
+    gstPercent: effectivePercent,
+    halfGstPercent,
     roundOff: Number(roundOff) || 0,
     totalQuoteAmount,
+  };
+}
+
+export function getJobGstSummary(job: Partial<JobRecord>) {
+  const boqSubtotal =
+    job.quotationItems && job.quotationItems.length > 0
+      ? job.quotationItems.reduce((s, it) => s + (Number(it.grossValue) || 0), 0)
+      : 0;
+  const basicAmount =
+    boqSubtotal > 0
+      ? Math.round(boqSubtotal * 100) / 100
+      : Number(job.quotationAmount) ||
+        Number(job.approvedAmount) ||
+        Number(job.basicAmount) ||
+        0;
+  const stateStr = (job.state || job.cityState || '').toLowerCase();
+  const effectiveGstType: GstType =
+    job.gstType || (stateStr.includes('rajasthan') ? 'CGST_SGST' : 'IGST');
+  const totals = calculateQuotationBoqTotals(
+    [
+      {
+        id: 'summary',
+        sn: 1,
+        description: '',
+        hsnCode: '',
+        uom: 'LS',
+        rcNrc: 'NRC',
+        qty: 1,
+        unitPrice: basicAmount,
+        total: basicAmount,
+        grossValue: basicAmount,
+      },
+    ],
+    effectiveGstType,
+    job.roundOff || 0,
+    job.gstPercent
+  );
+
+  return {
+    basicAmount: totals.subtotal,
+    gstType: effectiveGstType,
+    gstPercent: totals.gstPercent,
+    halfGstPercent: totals.halfGstPercent,
+    sgstAmount: totals.sgstAmount,
+    cgstAmount: totals.cgstAmount,
+    igstAmount: totals.igstAmount,
+    gstAmount: totals.gstAmount,
+    roundOff: totals.roundOff,
+    totalWithGst: totals.totalQuoteAmount,
   };
 }
 
@@ -133,11 +197,23 @@ export function calculateJobDerivedFields(job: Partial<JobRecord>): {
       ? Number(job.basicAmount)
       : job.approvedAmount && job.approvedAmount > 0
       ? Number(job.approvedAmount)
-      : job.invoiceNo
-      ? boqSubtotal || Number(job.quotationAmount) || 0
-      : 0;
+      : boqSubtotal > 0
+      ? Math.round(boqSubtotal * 100) / 100
+      : Number(job.quotationAmount) || 0;
 
-  const gstAmount = Math.round(basicAmount * 0.18 * 100) / 100;
+  const stateStr = (job.state || job.cityState || '').toLowerCase();
+  const effectiveGstType: GstType =
+    job.gstType || (stateStr.includes('rajasthan') ? 'CGST_SGST' : 'IGST');
+  const effectiveGstPercent =
+    effectiveGstType === 'NONE'
+      ? 0
+      : job.gstPercent !== undefined && !isNaN(Number(job.gstPercent))
+      ? Math.max(0, Number(job.gstPercent))
+      : 18;
+  const gstAmount =
+    basicAmount > 0
+      ? Math.round(basicAmount * (effectiveGstPercent / 100) * 100) / 100
+      : 0;
   const inv = Number(job.invoiceAmount) || 0;
   const rec = Number(job.receivedAmount) || 0;
   const balanceAmount = Math.max(0, Math.round((inv - rec) * 100) / 100);

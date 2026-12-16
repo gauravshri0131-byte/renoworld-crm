@@ -13,7 +13,6 @@ import {
   Check,
   Lock,
   Copy,
-  AlertTriangle,
   Paperclip,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
@@ -23,6 +22,7 @@ import {
   QuotationLineItem,
   WcrStatus,
   WcrAttachment,
+  WcrItemCategory,
   WCR_STATUSES,
   UOM_OPTIONS,
 } from '../../types';
@@ -30,6 +30,8 @@ import { exportWcrExcel, exportWcrCSV } from '../../utils/excelEngine';
 import { generateWcrPDFPayload } from '../../utils/pdfEngine';
 import { WcrPreviewModal } from './WcrPreviewModal';
 import { WcrAttachmentsField } from './WcrAttachmentsField';
+import { WcrCatalogItemPicker, inferCatalogCategory } from './WcrCatalogItemPicker';
+import { WcrRateCardItem } from '../../data/wcrRateCardItems';
 import { EmailOutputModal } from '../outputs/EmailOutputModal';
 
 interface WcrCertificatesModuleProps {
@@ -41,8 +43,10 @@ const createEmptyWcrItem = (sn: number): QuotationLineItem => ({
   id: `wcr-item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
   sn,
   description: '',
+  catalogCategory: 'Carpenter',
+  catalogItemCode: '',
   hsnCode: '995419',
-  uom: 'Nos',
+  uom: 'Nos.',
   rcNrc: 'NRC',
   qty: 1,
   unitPrice: 0,
@@ -59,7 +63,6 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
     addJob,
     saveWcrCertificate,
     deleteJob,
-    incompleteWcrJob,
     saveOutputToVault,
     generateNextMasterId,
     generateNextQuotationNo,
@@ -116,21 +119,8 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
   };
 
   const handleOpenModal = (targetJob?: JobRecord) => {
-    // Enforce single-active-WCR lock: if creating a new WCR (no targetJob passed) and a previous WCR is incomplete, open the pending WCR & warn
-    if (!targetJob && incompleteWcrJob) {
-      showToast(
-        'Complete Previous WCR First',
-        `WCR ${incompleteWcrJob.wcrNo || incompleteWcrJob.quotationNo || incompleteWcrJob.masterId} is still pending completion. Opening it so you can verify & complete it before creating a new WCR.`,
-        'info'
-      );
-      hydrateFromJob(incompleteWcrJob);
-      setIsModalOpen(true);
-      return;
-    }
-
-    const jobToEdit = targetJob || (jobs.length > 0 ? jobs[0] : null);
-    if (jobToEdit) {
-      hydrateFromJob(jobToEdit);
+    if (targetJob) {
+      hydrateFromJob(targetJob);
     } else {
       setSelectedMasterId('__NEW__');
       setWcrNo(generateNextQuotationNo());
@@ -150,17 +140,6 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
   };
 
   const handleJobSelect = (mId: string) => {
-    if (
-      incompleteWcrJob &&
-      mId !== incompleteWcrJob.masterId
-    ) {
-      showToast(
-        'Previous WCR Incomplete',
-        `You cannot create another WCR until previous WCR ${incompleteWcrJob.wcrNo || incompleteWcrJob.quotationNo || incompleteWcrJob.masterId} is completed & verified (Status = Yes).`,
-        'error'
-      );
-      return;
-    }
     if (mId === '__NEW__') {
       setSelectedMasterId('__NEW__');
       setWcrNo(generateNextQuotationNo());
@@ -202,16 +181,37 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
     );
   };
 
-  const saveWcrAndOptionallyPreview = (openPreview = false) => {
-    if (incompleteWcrJob && selectedMasterId !== incompleteWcrJob.masterId) {
-      showToast(
-        'Complete Previous WCR First',
-        `Cannot create another WCR while ${incompleteWcrJob.wcrNo || incompleteWcrJob.quotationNo || incompleteWcrJob.masterId} is incomplete.`,
-        'error'
-      );
-      return;
-    }
+  const updateWcrItem = (idx: number, patch: Partial<QuotationLineItem>) => {
+    setWcrItems((prev) =>
+      prev.map((it, i) => (i === idx ? { ...it, ...patch } : it))
+    );
+  };
 
+  const handleCategoryChange = (idx: number, category: WcrItemCategory) => {
+    setWcrItems((prev) =>
+      prev.map((it, i) => {
+        if (i !== idx) return it;
+        return {
+          ...it,
+          catalogCategory: category,
+          ...(category === 'Add +'
+            ? { catalogItemCode: '' }
+            : { description: '', catalogItemCode: '' }),
+        };
+      })
+    );
+  };
+
+  const handleSelectCatalogItem = (idx: number, catItem: WcrRateCardItem) => {
+    updateWcrItem(idx, {
+      catalogCategory: catItem.category,
+      catalogItemCode: catItem.itemCode,
+      description: catItem.description,
+      uom: catItem.unit || 'Nos.',
+    });
+  };
+
+  const saveWcrAndOptionallyPreview = (openPreview = false) => {
     if (!wcrDate.trim()) {
       showToast(
         'WCR Date Required',
@@ -377,19 +377,11 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
 
         {canManageWcr ? (
           <button
-            onClick={() => handleOpenModal(incompleteWcrJob || undefined)}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-medium transition shadow-xs cursor-pointer ${
-              incompleteWcrJob
-                ? 'bg-amber-600 hover:bg-amber-700 text-white'
-                : 'bg-[#0F172A] hover:bg-slate-800 text-white'
-            }`}
+            onClick={() => handleOpenModal()}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-medium transition shadow-xs cursor-pointer bg-[#0F172A] hover:bg-slate-800 text-white"
           >
             <Plus className="w-4 h-4" />
-            <span>
-              {incompleteWcrJob
-                ? `Complete Pending WCR (${incompleteWcrJob.wcrNo || incompleteWcrJob.quotationNo || incompleteWcrJob.masterId})`
-                : 'Create / Edit WCR Certificate'}
-            </span>
+            <span>Create / Edit WCR Certificate</span>
           </button>
         ) : (
           <div className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-slate-500 rounded-lg text-xs font-medium border border-slate-200">
@@ -398,33 +390,6 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
           </div>
         )}
       </div>
-
-      {/* Single-Active-WCR Enforcement Banner */}
-      {incompleteWcrJob && (
-        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-            <div className="text-xs text-amber-950">
-              <p className="font-bold">
-                Sequential WCR Lock Active — Pending WCR:{' '}
-                <span className="font-mono">{incompleteWcrJob.wcrNo || incompleteWcrJob.quotationNo || incompleteWcrJob.masterId}</span>
-              </p>
-              <p className="text-amber-800 mt-0.5">
-                Complete and mark this WCR as &ldquo;Yes — Signed &amp; Verified&rdquo; before creating another WCR.
-              </p>
-            </div>
-          </div>
-          {canManageWcr && (
-            <button
-              type="button"
-              onClick={() => handleOpenModal(incompleteWcrJob)}
-              className="px-3.5 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-xs font-bold shrink-0 cursor-pointer"
-            >
-              Open &amp; Complete WCR
-            </button>
-          )}
-        </div>
-      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -886,68 +851,86 @@ export const WcrCertificatesModule: React.FC<WcrCertificatesModuleProps> = ({
                     </div>
                   </div>
 
-                  <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                  <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-500 font-bold">
                         <tr>
-                          <th className="py-2 px-2 text-center w-12">S.N</th>
-                          <th className="py-2 px-2">Items</th>
+                          <th className="py-2 px-2 text-center w-10">S.N</th>
+                          <th className="py-2 px-2">Category &amp; Item (Rate Card / Custom Add +)</th>
                           <th className="py-2 px-2 w-28">OUM</th>
                           <th className="py-2 px-2 w-24 text-right">Quantity</th>
                           <th className="py-2 px-2 w-10"></th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {wcrItems.map((it, idx) => (
-                          <tr key={it.id}>
-                            <td className="py-1.5 px-2 text-center font-mono text-slate-500">
-                              {idx + 1}
-                            </td>
-                            <td className="py-1.5 px-2">
-                              <input
-                                type="text"
-                                value={it.description}
-                                onChange={(e) => handleItemChange(idx, 'description', e.target.value)}
-                                placeholder="e.g. Ladder / Electrician visit charge..."
-                                className="w-full px-2.5 py-1.5 border border-slate-200 rounded text-xs text-slate-900"
-                              />
-                            </td>
-                            <td className="py-1.5 px-2">
-                              <select
-                                value={it.uom}
-                                onChange={(e) => handleItemChange(idx, 'uom', e.target.value)}
-                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs bg-white text-slate-800"
-                              >
-                                {UOM_OPTIONS.map((u) => (
-                                  <option key={u} value={u}>
-                                    {u}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-                            <td className="py-1.5 px-2">
-                              <input
-                                type="number"
-                                min="0"
-                                step="any"
-                                value={it.qty}
-                                onChange={(e) => handleItemChange(idx, 'qty', Number(e.target.value))}
-                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono text-right text-slate-900"
-                              />
-                            </td>
-                            <td className="py-1.5 px-2 text-center">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setWcrItems(wcrItems.filter((_, i) => i !== idx))
-                                }
-                                className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                        {wcrItems.map((it, idx) => {
+                          const cat = inferCatalogCategory(it);
+                          const hasCustomUom =
+                            Boolean(it.uom) &&
+                            !UOM_OPTIONS.includes(it.uom as (typeof UOM_OPTIONS)[number]);
+                          return (
+                            <tr key={it.id} className="align-top">
+                              <td className="py-2 px-2 text-center font-mono text-slate-500">
+                                {idx + 1}
+                              </td>
+                              <td className="py-1.5 px-2 min-w-[320px]">
+                                <WcrCatalogItemPicker
+                                  category={cat}
+                                  description={it.description}
+                                  itemCode={it.catalogItemCode}
+                                  onChangeCategory={(newCat) =>
+                                    handleCategoryChange(idx, newCat)
+                                  }
+                                  onSelectCatalogItem={(item) =>
+                                    handleSelectCatalogItem(idx, item)
+                                  }
+                                  onChangeCustomDescription={(desc) =>
+                                    handleItemChange(idx, 'description', desc)
+                                  }
+                                />
+                              </td>
+                              <td className="py-1.5 px-2">
+                                <select
+                                  value={it.uom}
+                                  onChange={(e) => handleItemChange(idx, 'uom', e.target.value)}
+                                  className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs bg-white text-slate-800"
+                                >
+                                  {hasCustomUom && (
+                                    <option value={it.uom}>{it.uom}</option>
+                                  )}
+                                  {UOM_OPTIONS.map((u) => (
+                                    <option key={u} value={u}>
+                                      {u}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="py-1.5 px-2">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  value={it.qty}
+                                  onChange={(e) =>
+                                    handleItemChange(idx, 'qty', Number(e.target.value))
+                                  }
+                                  className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono text-right text-slate-900"
+                                />
+                              </td>
+                              <td className="py-1.5 px-2 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setWcrItems(wcrItems.filter((_, i) => i !== idx))
+                                  }
+                                  className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
