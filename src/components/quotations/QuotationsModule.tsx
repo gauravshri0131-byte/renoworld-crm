@@ -180,49 +180,52 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
     }
   };
 
-  const handleOpenCreate = (targetJob?: JobRecord) => {
-    const jobToQuote = targetJob || (jobs.length > 0 ? jobs[0] : null);
-    if (jobToQuote) {
-      hydrateFromJob(jobToQuote);
-    } else {
-      setSelectedMasterId('__NEW__');
-      setNewClientName('');
-      setNewBranchName('');
-      setQuotationNo(generateNextQuotationNo());
-      setQuotationDate('');
-      setCustomerId('');
-      setBranchCode('');
-      setWorkGivenBy('');
-      setBranchAddress('');
-      setWorkSummary('');
-      setQuotedAmount(0);
-      setQuotationStatus('Sent');
-      setValidity('NA');
-      setGstType('IGST');
-      setGstPercent(18);
-      setRoundOff(0);
-      setBoqItems([createEmptyLineItem(1)]);
-      setTerms(DEFAULT_QUOTATION_TERMS);
-      setRemarks('');
-      setAdvanceAmount(0);
-      setPaymentMode('NEFT/RTGS');
-    }
+  const resetNewQuoteForm = () => {
+    setSelectedMasterId('__NEW__');
+    setNewClientName('');
+    setNewBranchName('');
+    setQuotationNo(generateNextQuotationNo());
+    setQuotationDate('');
+    setCustomerId('');
+    setBranchCode('');
+    setWorkGivenBy('');
+    setBranchAddress('');
+    setWorkSummary('');
+    setQuotedAmount(0);
+    setQuotationStatus('Sent');
+    setValidity('');
+    setGstType('IGST');
+    setGstPercent(18);
+    setRoundOff(0);
+    setBoqItems([createEmptyLineItem(1)]);
+    setTerms(DEFAULT_QUOTATION_TERMS);
+    setRemarks('');
+    setAdvanceAmount(0);
+    setPaymentMode('NEFT/RTGS');
     setShowTermsEditor(false);
+  };
+
+  const handleOpenCreate = (targetJob?: JobRecord) => {
+    if (targetJob) {
+      hydrateFromJob(targetJob);
+      setShowTermsEditor(false);
+    } else {
+      resetNewQuoteForm();
+    }
     setIsModalOpen(true);
   };
 
   const handleMasterIdSelect = (mId: string) => {
+    if (mId === '__NEW__') {
+      resetNewQuoteForm();
+      return;
+    }
     const matched = jobs.find((j) => j.masterId === mId);
     if (matched) {
       hydrateFromJob(matched);
     } else {
+      resetNewQuoteForm();
       setSelectedMasterId(mId);
-      setNewClientName('');
-      setNewBranchName('');
-      setQuotationDate('');
-      setBranchCode('');
-      setCustomerId('');
-      setAdvanceAmount(0);
     }
   };
 
