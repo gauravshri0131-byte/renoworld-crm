@@ -384,7 +384,7 @@ function renderQuotationToDoc(doc: jsPDF, job: JobRecord) {
     terms.warranty,
     terms.taxesNote,
     terms.additionalCostsNote,
-  ];
+  ].filter((t) => Boolean(t && t.trim()));
   termsArr.forEach((line) => {
     const wrapped = doc.splitTextToSize(line, contentWidth);
     doc.text(wrapped, margin, y);

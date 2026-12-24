@@ -28,6 +28,7 @@ import {
   QuotationLineItem,
   QuotationTerms,
   GstType,
+  WcrItemCategory,
   PAYMENT_MODES,
   PaymentMode,
   UOM_OPTIONS,
@@ -48,18 +49,96 @@ import {
 } from '../../utils/pdfEngine';
 import { QuotationPreviewModal } from './QuotationPreviewModal';
 import { EmailOutputModal } from '../outputs/EmailOutputModal';
+import { WcrCatalogItemPicker, inferCatalogCategory } from '../wcr/WcrCatalogItemPicker';
+import { WcrRateCardItem } from '../../data/wcrRateCardItems';
 
 interface QuotationsModuleProps {
   onSelectJob: (job: JobRecord) => void;
   canManageQuotations?: boolean;
 }
 
+const WORK_DESCRIPTION_OPTIONS = [
+  'Civil & Construction',
+  'Interior & Renovation',
+  'Carpentry & Furniture work',
+  'HVAC & Air Conditioning',
+  'Electrical Works',
+  'Plumbing & Sanitary',
+  'Painting & Polishing',
+  'Flooring & Tiling',
+  'Waterproofing',
+  'False Ceiling & Partition',
+  'Aluminium & Glass Work',
+  'Fabrication & Welding',
+  'Masonry Work',
+  'Fire & Safety Systems',
+  'CCTV & Surveillance',
+  'IT & Networking',
+  'UPS & Power Backup',
+  'DG & Transformer',
+  'Earthing & Lightning Protection',
+  'Solar & Renewable Energy',
+  'Security Services',
+  'Housekeeping Services',
+  'Facility Management',
+  'Manpower & Staffing',
+  'Pest Control',
+  'Signage & Branding',
+  'Repair & Maintenance',
+  'AMC / CMC Services',
+  'Material Supply',
+  'Turnkey Projects',
+  'Other Services',
+] as const;
+
+const VALIDITY_PRESETS = [
+  '7 Days',
+  '10 Days',
+  '15 Days',
+  '30 Days',
+  '45 Days',
+  '60 Days',
+] as const;
+
+const PAYMENT_TERM_PRESETS = [
+  '100% Advance',
+  '50% Adv., 50% After Completion',
+  '30% Adv., 70% After Completion',
+  '100% After Completion',
+  'As Per PO',
+  'As Per Agreement',
+] as const;
+
+const GST_PERCENT_OPTIONS = [0, 5, 12, 18, 28] as const;
+
+function normalizeValidityMode(raw?: string): { mode: string; normalized: string } {
+  const clean = (raw || '').trim();
+  if (!clean || clean.toUpperCase() === 'NA') return { mode: '', normalized: '' };
+  const compact = clean.toLowerCase().replace(/\s+/g, '');
+  const matched = VALIDITY_PRESETS.find((p) => p.toLowerCase().replace(/\s+/g, '') === compact);
+  if (matched) return { mode: matched, normalized: matched };
+  return { mode: '__CUSTOM__', normalized: clean };
+}
+
+function inferPaymentTermMode(raw?: string): string {
+  const clean = (raw || '').trim();
+  if (!clean || clean.includes('[Start the work')) return '';
+  const stripped = clean.replace(/^1\.\s*payment\s*terms:\s*/i, '').trim();
+  const norm = stripped.toLowerCase().replace(/[\s,.]+/g, '');
+  const matched = PAYMENT_TERM_PRESETS.find(
+    (p) => p.toLowerCase().replace(/[\s,.]+/g, '') === norm
+  );
+  return matched || '__CUSTOM__';
+}
+
 const createEmptyLineItem = (sn: number): QuotationLineItem => ({
   id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
   sn,
   description: '',
+  catalogCategory: 'Carpenter',
+  catalogItemCode: '',
   hsnCode: '995419',
-  uom: 'Nos',
+  uom: 'Nos.',
   rcNrc: 'RC',
   qty: 1,
   unitPrice: 0,
@@ -82,7 +161,6 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
   const [emailInitialIds, setEmailInitialIds] = useState<string[]>([]);
   const [selectedMasterId, setSelectedMasterId] = useState('');
   const [newClientName, setNewClientName] = useState('');
-  const [newBranchName, setNewBranchName] = useState('');
 
   // Form State
   const [quotationNo, setQuotationNo] = useState('');
@@ -94,7 +172,9 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
   const [workSummary, setWorkSummary] = useState('');
   const [quotedAmount, setQuotedAmount] = useState<number>(0);
   const [quotationStatus, setQuotationStatus] = useState<QuotationStatus>('Sent');
-  const [validity, setValidity] = useState('NA');
+  const [validity, setValidity] = useState('');
+  const [validityMode, setValidityMode] = useState<string>('');
+  const [paymentTermsMode, setPaymentTermsMode] = useState<string>('');
   const [gstType, setGstType] = useState<GstType>('IGST');
   const [gstPercent, setGstPercent] = useState<number>(18);
   const [roundOff, setRoundOff] = useState<number>(0);
@@ -137,7 +217,9 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
     setBranchAddress(jobToQuote.branchAddress || `${jobToQuote.branchName}, ${jobToQuote.cityState}`);
     setWorkSummary(jobToQuote.workDescriptionSummary || jobToQuote.requirement || '');
     setQuotationStatus(jobToQuote.quotationStatus || 'Sent');
-    setValidity(jobToQuote.quotationValidity || 'NA');
+    const valInfo = normalizeValidityMode(jobToQuote.quotationValidity);
+    setValidity(valInfo.normalized);
+    setValidityMode(valInfo.mode);
 
     const stateStr = (jobToQuote.state || jobToQuote.cityState || '').toLowerCase();
     const defaultGst: GstType =
@@ -151,7 +233,9 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
         : 18
     );
     setRoundOff(jobToQuote.roundOff || 0);
-    setTerms(jobToQuote.quotationTerms || DEFAULT_QUOTATION_TERMS);
+    const loadedTerms = jobToQuote.quotationTerms || DEFAULT_QUOTATION_TERMS;
+    setTerms(loadedTerms);
+    setPaymentTermsMode(inferPaymentTermMode(loadedTerms.paymentTerms));
     setRemarks(jobToQuote.remarks || '');
     setAdvanceAmount(jobToQuote.advanceAmount || 0);
     setPaymentMode(jobToQuote.paymentMode || 'NEFT/RTGS');
@@ -167,8 +251,10 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
           id: `item-${Date.now()}`,
           sn: 1,
           description: jobToQuote.workDescriptionSummary || jobToQuote.requirement || '',
+          catalogCategory: 'Carpenter',
+          catalogItemCode: '',
           hsnCode: '995419',
-          uom: 'Nos',
+          uom: 'Nos.',
           rcNrc: 'RC',
           qty: 1,
           unitPrice: initialAmt,
@@ -183,7 +269,6 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
   const resetNewQuoteForm = () => {
     setSelectedMasterId('__NEW__');
     setNewClientName('');
-    setNewBranchName('');
     setQuotationNo(generateNextQuotationNo());
     setQuotationDate('');
     setCustomerId('');
@@ -194,11 +279,13 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
     setQuotedAmount(0);
     setQuotationStatus('Sent');
     setValidity('');
+    setValidityMode('');
     setGstType('IGST');
     setGstPercent(18);
     setRoundOff(0);
     setBoqItems([createEmptyLineItem(1)]);
-    setTerms(DEFAULT_QUOTATION_TERMS);
+    setTerms({ ...DEFAULT_QUOTATION_TERMS, paymentTerms: '' });
+    setPaymentTermsMode('');
     setRemarks('');
     setAdvanceAmount(0);
     setPaymentMode('NEFT/RTGS');
@@ -247,6 +334,33 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
     setBoqItems(updated);
     const newSubtotal = updated.reduce((s, r) => s + (Number(r.grossValue) || 0), 0);
     setQuotedAmount(Math.round(newSubtotal * 100) / 100);
+  };
+
+  const handleBoqCategoryChange = (idx: number, category: WcrItemCategory) => {
+    const updated = boqItems.map((it, i) => {
+      if (i !== idx) return it;
+      return {
+        ...it,
+        catalogCategory: category,
+        catalogItemCode: '',
+        ...(category === 'Add +' ? {} : { description: '' }),
+      };
+    });
+    setBoqItems(updated);
+  };
+
+  const handleSelectBoqCatalogItem = (idx: number, catItem: WcrRateCardItem) => {
+    const updated = boqItems.map((it, i) => {
+      if (i !== idx) return it;
+      return {
+        ...it,
+        catalogCategory: catItem.category,
+        catalogItemCode: catItem.itemCode,
+        description: catItem.description,
+        uom: catItem.unit || it.uom || 'Nos.',
+      };
+    });
+    setBoqItems(updated);
   };
 
   const handleAddLineItem = () => {
@@ -311,14 +425,19 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
     let effectiveMasterId = selectedMasterId;
 
     if (selectedMasterId === '__NEW__') {
-      if (!newClientName.trim() || !newBranchName.trim()) {
+      if (!newClientName.trim()) {
         showToast(
-          'Client & Branch Required',
-          'Please enter Client / Bank Name and Branch Name to create the new Quotation & Master ID.',
+          'Client / Bank Name Required',
+          'Please enter the Client / Bank Name to create the new Quotation & Master ID.',
           'error'
         );
         return;
       }
+
+      const derivedBranch =
+        branchAddress.trim().slice(0, 200) ||
+        branchCode.trim() ||
+        'Main Branch';
 
       const createdJob = addJob({
         date: quotationDate,
@@ -327,10 +446,10 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
         clientName: 'Direct',
         bankCompanyName: newClientName.trim(),
         customerName: newClientName.trim(),
-        branchName: newBranchName.trim(),
+        branchName: derivedBranch,
         branchCode: branchCode.trim(),
-        branchAddress: branchAddress || newBranchName.trim(),
-        cityState: newBranchName.trim(),
+        branchAddress: branchAddress.trim(),
+        cityState: branchAddress.trim().slice(0, 120),
         serviceType: 'Repair & Maintenance',
         requirement: workSummary || 'Quotation & R&M Services',
         workDescriptionSummary: workSummary || 'Quotation & R&M Services',
@@ -874,37 +993,22 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                   </div>
 
                   {selectedMasterId === '__NEW__' && (
-                    <>
-                      <div className="md:col-span-6">
-                        <label className="block text-[11px] font-semibold text-indigo-700 mb-1">
-                          New Client / Bank Name <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={newClientName}
-                          onChange={(e) => setNewClientName(e.target.value)}
-                          placeholder="e.g. CSB Bank Ltd"
-                          className="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-xs font-semibold text-slate-900"
-                          required
-                        />
-                      </div>
-                      <div className="md:col-span-6">
-                        <label className="block text-[11px] font-semibold text-indigo-700 mb-1">
-                          New Branch / Site Location <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={newBranchName}
-                          onChange={(e) => setNewBranchName(e.target.value)}
-                          placeholder="e.g. Paschim Vihar, New Delhi"
-                          className="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-xs font-semibold text-slate-900"
-                          required
-                        />
-                      </div>
-                    </>
+                    <div className="md:col-span-7">
+                      <label className="block text-[11px] font-semibold text-indigo-700 mb-1">
+                        New Client / Bank Name <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={newClientName}
+                        onChange={(e) => setNewClientName(e.target.value)}
+                        placeholder="e.g. CSB Bank Ltd"
+                        className="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-xs font-semibold text-slate-900"
+                        required
+                      />
+                    </div>
                   )}
 
-                  <div className="md:col-span-3">
+                  <div className={selectedMasterId === '__NEW__' ? 'md:col-span-4' : 'md:col-span-3'}>
                     <div className="flex items-center justify-between mb-1">
                       <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600">
                         Quotation No <span className="text-rose-500">*</span>
@@ -928,7 +1032,7 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                     />
                   </div>
 
-                  <div className="md:col-span-2">
+                  <div className={selectedMasterId === '__NEW__' ? 'md:col-span-4' : 'md:col-span-2'}>
                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1">
                       Quote Date <span className="text-rose-500">*</span>
                     </label>
@@ -941,17 +1045,39 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                     />
                   </div>
 
-                  <div className="md:col-span-2">
+                  <div className={selectedMasterId === '__NEW__' ? 'md:col-span-4' : 'md:col-span-2'}>
                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1">
                       Valid Until
                     </label>
-                    <input
-                      type="text"
-                      value={validity}
-                      onChange={(e) => setValidity(e.target.value)}
-                      placeholder="NA / 10 Days"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-slate-900"
-                    />
+                    <select
+                      value={validityMode}
+                      onChange={(e) => {
+                        const mode = e.target.value;
+                        setValidityMode(mode);
+                        if (mode === '__CUSTOM__') {
+                          setValidity((prev) => (/^\d{4}-\d{2}-\d{2}$/.test(prev) ? prev : ''));
+                        } else {
+                          setValidity(mode);
+                        }
+                      }}
+                      className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-slate-900"
+                    >
+                      <option value="">-- Select Validity --</option>
+                      {VALIDITY_PRESETS.map((preset) => (
+                        <option key={preset} value={preset}>
+                          {preset}
+                        </option>
+                      ))}
+                      <option value="__CUSTOM__">Custom Date</option>
+                    </select>
+                    {validityMode === '__CUSTOM__' && (
+                      <input
+                        type="date"
+                        value={/^\d{4}-\d{2}-\d{2}$/.test(validity) ? validity : ''}
+                        onChange={(e) => setValidity(e.target.value)}
+                        className="mt-1.5 w-full px-2.5 py-1.5 bg-white border border-indigo-300 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:border-indigo-500"
+                      />
+                    )}
                   </div>
 
                   {/* Row 2 inside header block: Customer ID, Branch Code, Work Given By, Summary */}
@@ -998,13 +1124,22 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">
                       Description of Work (Summary Header)
                     </label>
-                    <input
-                      type="text"
+                    <select
                       value={workSummary}
                       onChange={(e) => setWorkSummary(e.target.value)}
-                      placeholder="e.g. Electrical, Carpentry and Plumber Work"
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800"
-                    />
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 focus:outline-none focus:border-slate-900"
+                    >
+                      <option value="">-- Select Description of Work --</option>
+                      {workSummary &&
+                        !WORK_DESCRIPTION_OPTIONS.includes(
+                          workSummary as (typeof WORK_DESCRIPTION_OPTIONS)[number]
+                        ) && <option value={workSummary}>{workSummary}</option>}
+                      {WORK_DESCRIPTION_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="md:col-span-2">
@@ -1054,14 +1189,14 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                     </button>
                   </div>
 
-                  <div className="overflow-x-auto max-h-72 overflow-y-auto">
+                  <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs border-collapse">
-                      <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500 font-bold">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500 font-bold">
                         <tr>
                           <th className="py-2 px-2 text-center w-10">S.N</th>
-                          <th className="py-2 px-2 min-w-[210px]">Description of Work / Material</th>
+                          <th className="py-2 px-2 min-w-[320px]">Category &amp; Item (Rate Card / Custom Add +)</th>
                           <th className="py-2 px-2 w-24">HSN Code</th>
-                          <th className="py-2 px-2 w-20">UOM</th>
+                          <th className="py-2 px-2 w-24">UOM</th>
                           <th className="py-2 px-2 w-20">RC/NRC</th>
                           <th className="py-2 px-2 w-16 text-right">QTY</th>
                           <th className="py-2 px-2 w-24 text-right">UNIT PRICE</th>
@@ -1070,99 +1205,113 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {boqItems.map((item, idx) => (
-                          <tr key={item.id} className="hover:bg-slate-50/70">
-                            <td className="py-1.5 px-2 text-center font-mono text-slate-500">
-                              {idx + 1}
-                            </td>
-                            <td className="py-1.5 px-2">
-                              <input
-                                type="text"
-                                value={item.description}
-                                onChange={(e) =>
-                                  handleLineItemChange(idx, 'description', e.target.value)
-                                }
-                                placeholder="e.g. SITC OF 2FTX2FT 40 W LED..."
-                                className="w-full px-2 py-1 border border-slate-200 rounded text-xs text-slate-900 focus:outline-none focus:border-slate-900"
-                              />
-                            </td>
-                            <td className="py-1.5 px-2">
-                              <input
-                                type="text"
-                                value={item.hsnCode}
-                                onChange={(e) =>
-                                  handleLineItemChange(idx, 'hsnCode', e.target.value)
-                                }
-                                className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono text-slate-700"
-                              />
-                            </td>
-                            <td className="py-1.5 px-2">
-                              <select
-                                value={item.uom}
-                                onChange={(e) => handleLineItemChange(idx, 'uom', e.target.value)}
-                                className="w-full px-1.5 py-1 border border-slate-200 rounded text-xs text-slate-800 bg-white"
-                              >
-                                {UOM_OPTIONS.map((u) => (
-                                  <option key={u} value={u}>
-                                    {u}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-                            <td className="py-1.5 px-2">
-                              <select
-                                value={item.rcNrc}
-                                onChange={(e) =>
-                                  handleLineItemChange(idx, 'rcNrc', e.target.value as 'RC' | 'NRC')
-                                }
-                                className="w-full px-1.5 py-1 border border-slate-200 rounded text-xs font-mono text-slate-800 bg-white"
-                              >
-                                {RC_NRC_OPTIONS.map((rc) => (
-                                  <option key={rc} value={rc}>
-                                    {rc}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-                            <td className="py-1.5 px-2">
-                              <input
-                                type="number"
-                                step="any"
-                                min="0"
-                                value={item.qty}
-                                onChange={(e) =>
-                                  handleLineItemChange(idx, 'qty', Number(e.target.value))
-                                }
-                                className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono text-right text-slate-900"
-                              />
-                            </td>
-                            <td className="py-1.5 px-2">
-                              <input
-                                type="number"
-                                step="any"
-                                min="0"
-                                value={item.unitPrice}
-                                onChange={(e) =>
-                                  handleLineItemChange(idx, 'unitPrice', Number(e.target.value))
-                                }
-                                className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono text-right text-slate-900"
-                              />
-                            </td>
-                            <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-900 tabular-nums">
-                              {formatINR(item.grossValue)}
-                            </td>
-                            <td className="py-1.5 px-2 text-center">
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveLineItem(idx)}
-                                className="p-1 text-slate-400 hover:text-rose-600 rounded transition cursor-pointer"
-                                title="Remove Row"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                        {boqItems.map((item, idx) => {
+                          const cat = inferCatalogCategory(item);
+                          const hasCustomUom =
+                            Boolean(item.uom) &&
+                            !UOM_OPTIONS.includes(item.uom as (typeof UOM_OPTIONS)[number]);
+                          return (
+                            <tr key={item.id} className="hover:bg-slate-50/70 align-top">
+                              <td className="py-2 px-2 text-center font-mono text-slate-500">
+                                {idx + 1}
+                              </td>
+                              <td className="py-1.5 px-2 min-w-[320px]">
+                                <WcrCatalogItemPicker
+                                  category={cat}
+                                  description={item.description}
+                                  itemCode={item.catalogItemCode}
+                                  onChangeCategory={(newCat) =>
+                                    handleBoqCategoryChange(idx, newCat)
+                                  }
+                                  onSelectCatalogItem={(catItem) =>
+                                    handleSelectBoqCatalogItem(idx, catItem)
+                                  }
+                                  onChangeCustomDescription={(desc) =>
+                                    handleLineItemChange(idx, 'description', desc)
+                                  }
+                                />
+                              </td>
+                              <td className="py-1.5 px-2">
+                                <input
+                                  type="text"
+                                  value={item.hsnCode}
+                                  onChange={(e) =>
+                                    handleLineItemChange(idx, 'hsnCode', e.target.value)
+                                  }
+                                  className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono text-slate-700"
+                                />
+                              </td>
+                              <td className="py-1.5 px-2">
+                                <select
+                                  value={item.uom}
+                                  onChange={(e) => handleLineItemChange(idx, 'uom', e.target.value)}
+                                  className="w-full px-1.5 py-1.5 border border-slate-200 rounded text-xs text-slate-800 bg-white"
+                                >
+                                  {hasCustomUom && (
+                                    <option value={item.uom}>{item.uom}</option>
+                                  )}
+                                  {UOM_OPTIONS.map((u) => (
+                                    <option key={u} value={u}>
+                                      {u}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="py-1.5 px-2">
+                                <select
+                                  value={item.rcNrc}
+                                  onChange={(e) =>
+                                    handleLineItemChange(idx, 'rcNrc', e.target.value as 'RC' | 'NRC')
+                                  }
+                                  className="w-full px-1.5 py-1.5 border border-slate-200 rounded text-xs font-mono text-slate-800 bg-white"
+                                >
+                                  {RC_NRC_OPTIONS.map((rc) => (
+                                    <option key={rc} value={rc}>
+                                      {rc}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="py-1.5 px-2">
+                                <input
+                                  type="number"
+                                  step="any"
+                                  min="0"
+                                  value={item.qty}
+                                  onChange={(e) =>
+                                    handleLineItemChange(idx, 'qty', Number(e.target.value))
+                                  }
+                                  className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono text-right text-slate-900"
+                                />
+                              </td>
+                              <td className="py-1.5 px-2">
+                                <input
+                                  type="number"
+                                  step="any"
+                                  min="0"
+                                  value={item.unitPrice}
+                                  onChange={(e) =>
+                                    handleLineItemChange(idx, 'unitPrice', Number(e.target.value))
+                                  }
+                                  className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono text-right text-slate-900"
+                                />
+                              </td>
+                              <td className="py-2 px-2 text-right font-mono font-bold text-slate-900 tabular-nums">
+                                {formatINR(item.grossValue)}
+                              </td>
+                              <td className="py-1.5 px-2 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveLineItem(idx)}
+                                  className="p-1 text-slate-400 hover:text-rose-600 rounded transition cursor-pointer"
+                                  title="Remove Row"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1219,20 +1368,30 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                           GST % &amp; Round Off
                         </label>
                         <div className="grid grid-cols-2 gap-1.5">
-                          <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            step="any"
-                            disabled={gstType === 'NONE'}
+                          <select
                             value={gstType === 'NONE' ? 0 : gstPercent}
-                            onChange={(e) => setGstPercent(Math.max(0, Number(e.target.value) || 0))}
+                            onChange={(e) => {
+                              const pct = Number(e.target.value);
+                              setGstPercent(pct);
+                              if (pct === 0) {
+                                setGstType('NONE');
+                              } else if (gstType === 'NONE') {
+                                setGstType('IGST');
+                              }
+                            }}
                             title="GST Percentage (%)"
-                            placeholder="18%"
-                            className={`w-full px-2 py-2 border border-slate-200 rounded-lg text-xs font-mono ${
-                              gstType === 'NONE' ? 'bg-slate-100 text-slate-400' : 'bg-white text-slate-800'
-                            }`}
-                          />
+                            className="w-full px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800"
+                          >
+                            {gstType !== 'NONE' &&
+                              !GST_PERCENT_OPTIONS.includes(
+                                gstPercent as (typeof GST_PERCENT_OPTIONS)[number]
+                              ) && <option value={gstPercent}>{gstPercent}%</option>}
+                            {GST_PERCENT_OPTIONS.map((rate) => (
+                              <option key={rate} value={rate}>
+                                {rate}%
+                              </option>
+                            ))}
+                          </select>
                           <input
                             type="number"
                             step="any"
@@ -1277,7 +1436,12 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                         <input
                           type="text"
                           value={terms.paymentTerms}
-                          onChange={(e) => setTerms({ ...terms, paymentTerms: e.target.value })}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setTerms({ ...terms, paymentTerms: val });
+                            setPaymentTermsMode(inferPaymentTermMode(val));
+                          }}
+                          placeholder="1. Payment Terms: ..."
                           className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded text-[11px]"
                         />
                         <input
@@ -1395,13 +1559,53 @@ export const QuotationsModule: React.FC<QuotationsModuleProps> = ({
                       <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                         Payment Terms Line
                       </label>
-                      <input
-                        type="text"
-                        value={terms.paymentTerms}
-                        onChange={(e) => setTerms({ ...terms, paymentTerms: e.target.value })}
-                        placeholder="e.g. 100% Payment within 30 days"
+                      <select
+                        value={paymentTermsMode}
+                        onChange={(e) => {
+                          const mode = e.target.value;
+                          setPaymentTermsMode(mode);
+                          if (!mode) {
+                            setTerms({ ...terms, paymentTerms: '' });
+                          } else if (mode === '__CUSTOM__') {
+                            const existingStripped = terms.paymentTerms
+                              .replace(/^1\.\s*payment\s*terms:\s*/i, '')
+                              .trim();
+                            setTerms({
+                              ...terms,
+                              paymentTerms: PAYMENT_TERM_PRESETS.some(
+                                (p) => p.toLowerCase() === existingStripped.toLowerCase()
+                              )
+                                ? ''
+                                : terms.paymentTerms,
+                            });
+                          } else {
+                            setTerms({
+                              ...terms,
+                              paymentTerms: `1. Payment Terms: ${mode}`,
+                            });
+                          }
+                        }}
                         className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800"
-                      />
+                      >
+                        <option value="">-- Select Payment Terms --</option>
+                        {PAYMENT_TERM_PRESETS.map((preset) => (
+                          <option key={preset} value={preset}>
+                            {preset}
+                          </option>
+                        ))}
+                        <option value="__CUSTOM__">Custom Payment Terms</option>
+                      </select>
+                      {paymentTermsMode === '__CUSTOM__' && (
+                        <input
+                          type="text"
+                          value={terms.paymentTerms}
+                          onChange={(e) =>
+                            setTerms({ ...terms, paymentTerms: e.target.value })
+                          }
+                          placeholder="Enter custom payment terms..."
+                          className="mt-1.5 w-full px-2.5 py-1.5 bg-white border border-indigo-300 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
+                        />
+                      )}
                     </div>
                   </div>
                 </div>

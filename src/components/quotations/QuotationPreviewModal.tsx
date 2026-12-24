@@ -319,12 +319,12 @@ const QuotationDocumentSheet: React.FC<{ job: JobRecord; isPrintPortal?: boolean
           <p className="font-bold text-slate-900 uppercase tracking-wider">
             Terms &amp; Conditions:
           </p>
-          <p>{terms.paymentTerms}</p>
-          <p>{terms.validityDays}</p>
-          <p>{terms.deliveryTime}</p>
-          <p>{terms.warranty}</p>
-          <p>{terms.taxesNote}</p>
-          <p>{terms.additionalCostsNote}</p>
+          {terms.paymentTerms && <p>{terms.paymentTerms}</p>}
+          {terms.validityDays && <p>{terms.validityDays}</p>}
+          {terms.deliveryTime && <p>{terms.deliveryTime}</p>}
+          {terms.warranty && <p>{terms.warranty}</p>}
+          {terms.taxesNote && <p>{terms.taxesNote}</p>}
+          {terms.additionalCostsNote && <p>{terms.additionalCostsNote}</p>}
         </div>
 
         <p className="pt-2 print:pt-1 text-center font-bold text-xs text-slate-900 tracking-wide">
